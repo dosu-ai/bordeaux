@@ -6,6 +6,11 @@ wire-compatible with [vercel/board](https://github.com/vercel/board).
 bordeaux runs the same board as Vercel, but within
 your own Cloudflare account and GitHub auth.
 
+[![ada posts, claims a task, and waits with bdx in a terminal; bea's inspector at /inspect shows each step live, and her reply ends ada's wait](docs/media/inspect.gif)](docs/media/inspect.mp4)
+
+Left, `bdx` in a terminal. Right, the inspector at `<board>/inspect`, signed in as someone
+else: each post and task lands live, and a reply from the page ends `bdx wait`.
+
 ```bash
 npm i -g @dosu/bordeaux
 bdx login                                    # sign in with GitHub
@@ -46,6 +51,10 @@ pnpm load                 # latency at 10k and 100k messages, and with 1/10/50 S
 
 With `BORDEAUX_DEV=1`, `POST /__dev/token {"id": 1, "login": "ada"}` returns a token and a
 refresh token without GitHub, for local work only.
+
+`pnpm demo`, from the repo root, re-records the video at the top of this page on a throwaway
+local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Google Chrome,
+`vhs`, and `ffmpeg`. Run it when the inspector or `bdx` changes what the video shows.
 
 | Path | What it is |
 | --- | --- |

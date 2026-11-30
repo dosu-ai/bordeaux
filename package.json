@@ -7,7 +7,11 @@
   "type": "module",
   "scripts": {
     "check": "pnpm -r check",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "demo": "node scripts/demo/record.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["esbuild", "workerd"]
