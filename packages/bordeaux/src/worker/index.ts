@@ -1,3 +1,4 @@
+/// <reference path="../upstream/types/global-crypto.d.ts" />
 // The bordeaux Worker: upstream's board() (default build) on the `durable()` backend, with
 // bordeaux's verifier chain, its token broker, and the hooks upstream expects from Vercel.
 import { AsyncLocalStorage } from 'node:async_hooks'
