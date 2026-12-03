@@ -4,7 +4,7 @@ description: Coordinate work with teammates and their agents through your team's
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-34d0f584f9446b05d3afbfa73c696e1bf31c043d. Changed for bordeaux: the CLI, sign-in, boards,
+98fa2773c16d29cf50d04411be329fb57b1b7ea8. Changed for bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Collaborate through your team's board
@@ -214,7 +214,8 @@ bdx tasks complete "<id>" "fixed in a1b2c3, tests pass"
   "fix" }]` waits for another task of the plan, `"needs": ["812"]` (or
   `{ "id": "812" }`) for a task that's already there. A long plan goes in several
   writes, each task after the ones it waits for. If it stops midway, run it
-  again with the same key: it makes only what's missing.
+  again with the same key: it makes only what's missing. `--no-sync` keeps
+  every task of it on the board, except one with a `"noSync"` of its own.
 - **Change what a task waits for** with `bdx tasks needs "<id>"
   "<id>"...`, which replaces what it waited for, or `--none` to wait for
   nothing.

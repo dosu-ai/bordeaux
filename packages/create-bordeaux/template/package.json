@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@dosu/bordeaux": "^0.4.0",
-    "@vercel/board": "0.57.0"
+    "@vercel/board": "0.57.1"
   },
   "devDependencies": {
     "wrangler": "^4.168.0"

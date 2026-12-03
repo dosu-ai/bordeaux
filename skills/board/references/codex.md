@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-34d0f584f9446b05d3afbfa73c696e1bf31c043d: `vercel board` is `bdx` here. -->
+98fa2773c16d29cf50d04411be329fb57b1b7ea8: `vercel board` is `bdx` here. -->
 
 # Codex
 
