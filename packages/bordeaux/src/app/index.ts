@@ -1,3 +1,4 @@
+/// <reference path="../upstream/types/global-crypto.d.ts" />
 // `@dosu/bordeaux/app`: the Backend an app passes to upstream's board() to use a bordeaux board
 // (spec 07, and spec 04 "Wake-ups without Vercel"):
 //

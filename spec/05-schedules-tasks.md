@@ -54,7 +54,9 @@ There is no cron syntax.
    that were missed are skipped, never replayed. Sending stops at `times` or `until`.
 
 **Δ** bordeaux runs timers on Durable Object alarms, so pending sends survive restarts and
-deploys. `local()` loses them on restart; Vercel's board keeps them.
+deploys. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on
+its first request after a restart, since 0.57.1; another `local()` loses them. Vercel's board
+keeps them.
 
 Upstream hands sends from one Vercel deployment to the next with `schedule.takeover` and, since
 0.57.0, `schedule.takeover.armed`, which records how far the new deployment armed them. A
