@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.57.1.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.60.0.
 
 Status key:
 
@@ -70,6 +70,7 @@ Status key:
 | --- | --- | --- | --- |
 | Sync running on the board | not yet (`bind` throws) | yes, as `local()` does | + |
 | Sync running elsewhere (`/sync/*`, `/inbox/*`) | yes | yes | = |
+| Syncs the board runs itself (`/syncs`, `vb sync <channel> slack/vercel:#c`, `vb syncs`) | a Slack channel through Vercel's Slack app, `pending` until someone there accepts it | none: 501 `no_managed_sync`, as `local()`; a board syncs what `configure()` or a hosted team's `bdx sync` rows name | – |
 | Slack, GitHub, Linear, Chat SDK providers | upstream providers + Connect | upstream providers + Worker secrets | Δ |
 | Full GitHub event set | Connect forwards only `pull_request` | full set (own GitHub App) | + |
 | Sync on a hosted board | Connect, set up in Vercel's dashboard | GitHub, Linear, and Slack, as rows its owners set with `bdx sync add`, through Dosu's sync App, Linear app, and Slack app (spec 09); Slack's history reads are limited until the app is in Slack's Marketplace | Δ |

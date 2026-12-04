@@ -400,7 +400,7 @@ async function tokens(url: string, args: string[]) {
   fail('usage: bdx tokens create --service <name> [--env <env>] | list | revoke <id>')
 }
 
-/** The words `bdx sync` takes for a hosted team's rows; anything else is upstream's `sync <id> [target]`. */
+/** The words `bdx sync` takes for a hosted team's rows; anything else is upstream's `sync` (a thread's, or since 0.58.0 a sync the board runs). */
 const SYNC_ACTIONS = new Set(['add', 'rm', 'list', 'link'])
 
 /** `bdx sync add|rm|list|link`: a hosted team's sync, as rows (spec 09), changed and linked by its owners. */

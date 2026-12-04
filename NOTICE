@@ -5,6 +5,6 @@ This product includes software from vercel/board (https://github.com/vercel/boar
 licensed under the Apache License, Version 2.0. The files under
 packages/bordeaux/src/upstream/ that don't begin with "SHIM (bordeaux)" are copied
 unchanged from vercel/board's packages/board/src/ at commit
-98fa2773c16d29cf50d04411be329fb57b1b7ea8 (@vercel/board 0.57.1).
+b71f777e868e1e9029e905fbe7660dbc14f285a5 (@vercel/board 0.60.0).
 src/engine/engine.ts ports functions from that commit's src/server/a2.ts and
 src/server/writes.ts, and names each original.

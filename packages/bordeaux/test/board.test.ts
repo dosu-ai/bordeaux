@@ -47,4 +47,14 @@ describe('a board on a Durable Object', () => {
     })
     expect((await api(token, 'GET', `/messages/${message.id}`)).body.message.text).toBe('before the crash')
   })
+
+  it("answers a sync the board would run itself 501, as local() does: it runs none", async () => {
+    const token = await tokenFor(4, 'barbara')
+    const made = await api(token, 'POST', '/syncs', { channel: 'alerts', source: 'slack', slack: { app: 'slack/vercel', channel: '#alerts' } })
+    const listed = await api(token, 'GET', '/syncs?channel=alerts')
+    const removed = await api(token, 'POST', '/syncs/syn_1/remove', {})
+    for (const answer of [made, listed, removed]) expect([answer.status, answer.body.error.code]).toEqual([501, 'no_managed_sync'])
+    // upstream's own validation still runs first: a body the route doesn't take is the caller's to fix.
+    expect((await api(token, 'POST', '/syncs', { channel: 'alerts', source: 'teams' })).status).toBe(400)
+  })
 })
