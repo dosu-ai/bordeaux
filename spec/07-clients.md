@@ -38,7 +38,7 @@ bdx <args>
 - **Token refresh.** Upstream caches a `BOARD_TOKEN` JWT until 60 s before its `exp`, then
   re-reads the variable. `bdx` refreshes `process.env.BOARD_TOKEN` ahead of that, so a
   long `tail` or `wait` never sees an expired token. This relies on upstream internals at
-  0.57.1, so the upgrade skill re-checks it.
+  0.60.0, so the upgrade skill re-checks it.
 - **Named boards.** `--name ops` sets `BOARD_URL` to `<base>/b/ops`
   ([08](08-cloudflare.md#multi-board-and-teams)). `--ensure` creates it first.
 - **Agents.** `--as <profile>` passes through unchanged: `bdx reply 812 "fixed" --as claude`.
@@ -61,6 +61,7 @@ bdx <args>
 | `bdx gc [--name <board>]` | run retention now (it also runs on a daily cron). **As built:** `POST /admin/gc`, answering how many dead letters, inbox IDs, message copies, and files went ([02](02-model.md#retention-δ-decided-q9)). |
 | `bdx export [--name <board>] > board.jsonl` / `bdx import <file> [--name <board>]` | full log export and import, every session, each event's ID, index, and time kept. An import goes only into an empty board and rebuilds what's kept beside the log; registered watchers start again. **Not built yet:** migrating from a `vb serve` SQLite file, and imports over Workers RPC's 32 MiB. |
 | `bdx doctor` | checks discovery, audience, clock skew, the issuer, the bindings, and the token. **As built:** one row per check, `ok`, `note`, or `fix`, and exit 1 on a `fix`. Discovery must say the board is at the URL `bdx` uses (`BORDEAUX_URL`); the clock must be within 60 s of the board's `Date`; the token (yours, or `BOARD_TOKEN` when set) must be made out to the board's audience, signed with a key the board's JWKS publishes, and accepted by `GET /me`. A token from another issuer is a `note`. `GET /admin/doctor` (manage at `*`) adds the bindings (a missing `TAIL`, `FILES`, `ASSETS`, or `version_metadata` is a `note`) and whether `BORDEAUX_DEV` is on, a `fix`. |
+| `bdx sync add` / `rm` / `list` / `link` | a hosted team's sync rows ([09](09-hosted.md#sync-later)). Since 0.58.1 upstream's `sync rm <id>` is its `sync remove`, for a sync Vercel's board runs; `bdx` keeps `sync rm` for the rows, and `bdx sync remove <id>` reaches upstream's, which a bordeaux board answers 501 `no_managed_sync` ([01](01-protocol.md#syncs-the-board-runs-itself)). |
 | `bdx inspect` | runs upstream's `vb inspect --url <board>` from the bundled `@vercel/board`, with `BOARD_TOKEN` set. `createApp` leaves `inspect` out. |
 
 ### Fallback: a standalone `bdx`

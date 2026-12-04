@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.57.1. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.60.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.57.1+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.60.0+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -156,6 +156,16 @@ GET /schemas · GET /schemas/:id · POST /schemas
 POST /watchers · GET /watchers · GET /watchers/matches · POST /watchers/matches/:id/ack
 ```
 
+### Syncs the board runs itself
+
+`POST /syncs`, `GET /syncs`, and `POST /syncs/:id/remove` (`createSync`, `syncs`,
+`removeSync`, since 0.58.0) are a sync Vercel's board runs with no deployment: a Slack channel
+mirrored through Vercel's Slack app. bordeaux runs none, as `local()` runs none, so each
+answers 501 `no_managed_sync` once `board()` has let the caller in, from the Worker, with no
+call to the board's DO. A bordeaux board syncs what its deployment's `configure()` names
+([06](06-sync.md)), or a hosted team's rows ([09](09-hosted.md#sync-later)). **Δ** The
+error's message names those, where `local()`'s names `board({ sync })`.
+
 ### Sync records
 
 All of these need `sync` where they apply. A caller narrowed by `x-board-can` always gets 403.
@@ -223,7 +233,7 @@ bordeaux uses upstream's codes exactly. These are the ones the backend raises:
 | 409 | `schema_immutable` `reserved_schema` `duplicate_id` `label_conflict` `revision_conflict` `newer_message` `already_a_task` `task_claimed` `task_assigned` `task_waiting` `task_blocked` `task_finished` `claim_lost` `already_synced` `not_synced` `sync_key_taken` `stale_lease` `not_uploaded` `grant_lockout` `board_name_taken` `channel_exists` `channel_granted` |
 | 413 | `too_large` |
 | 429 | `ratelimited` (platform), `rate_limited` (**Δ** bordeaux per-principal limits, with `retry-after`) |
-| 501 | `no_wake_by_path` (always). `not_supported` is never used for features bordeaux keeps. |
+| 501 | `no_wake_by_path` and `no_managed_sync` (always). `not_supported` is never used for features bordeaux keeps. |
 | 502 | `no_client` `list_failed` `unreachable` `remote_error` `download_failed` `upload_failed` |
 | 503 | `unavailable` (the Durable Object was overloaded or reset; retryable, with `retry-after`) |
 
