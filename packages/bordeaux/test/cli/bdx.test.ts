@@ -80,7 +80,7 @@ describe('bdx --help on bordeaux’s own commands', () => {
     const upstream = await bdx('sync', '--help')
     expect(upstream.code).toBe(0)
     expect(upstream.stdout).not.toContain('bdx sync add github')
-    expect(upstream.stdout).toContain('attach it there')
+    expect(upstream.stdout).toContain('list where a thread is synced')
   })
 })
 

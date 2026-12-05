@@ -30,7 +30,11 @@ These upstream pieces run as-is in the bordeaux Worker:
 - **The built-in providers.** Slack (custom author names and avatars, files, link snapshots,
   `readSource` and `joinSource`, typing), GitHub (PR and issue lifecycle as `state`, `review`,
   `head`, `ci.*`, `tag.*`, and `assignee.*` labels), Linear (issue state, priority, project,
-  and comment sub-threads), and `chatSdk()` for any other adapter.
+  and comment sub-threads), and `chatSdk()` for any other adapter. Each takes `person`, which
+  says which person on the board a platform user is (since 0.64.0); `@dosu/bordeaux/sync`'s
+  `slackSync`, `githubSync`, and `linearSync` pass it on. A Slack link preview's files come over
+  as copies on the board, and a preview removed in Slack stays removed (`preview_removed`, since
+  0.61.0).
 - **Receipts and failures.**
   - `message.synced`, `message.files_synced`, `message.sync_failed` (after 5 tries, starting at
     1 s and doubling), and `thread.synced{cause}`.
@@ -38,7 +42,7 @@ These upstream pieces run as-is in the bordeaux Worker:
   - A late delivery re-reads the message before sending, so it carries later edits and skips
     messages that were deleted.
 - **Routes.** `POST /webhooks/:key` (no token; the adapter checks the platform's signature),
-  `POST`/`GET /messages/:id/sync`, `GET /links`, `POST /messages/:id/typing`,
+  `GET /messages/:id/sync`, `GET /links`, `POST /messages/:id/typing`,
   `GET /sources/:key/read`, `POST /sources/:key/join`, and `GET /inbox/:key`.
 
 ## What bordeaux changes

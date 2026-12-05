@@ -122,4 +122,18 @@ describe('redaction', () => {
     expect(leaks(events)).toBe(false)
     expect(events.map((event: { event: { message: string } }) => event.event.message)).toEqual(['501'])
   })
+
+  it('removes the files a link preview copied with the message', async () => {
+    const bridge = await tokenFor(195, 'previewer')
+    await api(bridge, 'POST', '/watchers', { watch: {}, sync: [{ key: 'peek-slack', platform: 'slack' }] })
+    const upload = await SELF.fetch(`${BASE}/attachments`, { method: 'POST', headers: { authorization: `Bearer ${bridge}`, 'content-type': 'text/plain', 'x-board-filename': 'leak.txt' }, body: SECRET })
+    const file = ((await upload.json()) as { attachment: { id: string } }).attachment.id
+    const author = { id: 'peek-slack:user:U1', handle: 'ana', name: 'Ana', avatar: null, isBot: false }
+    const snapshot = { author: 'Bo', text: SECRET, createdAt: null, files: [{ name: 'leak.txt', url: null, attachment: file }] }
+    const imported = (await api(bridge, 'POST', '/sync/imports', { op: 'post', author, from: 'peek-slack', channel: 'peeks', text: 'see', links: [{ url: 'https://acme.slack.com/archives/C9/p2', message: null, snapshot, unavailable: null }] })).body.message
+
+    const done = await redact(await tokenFor(1, 'owner'), String(imported), { reason: 'a preview leaked it' })
+    expect(done.body.redacted.files).toBe(1)
+    expect((await SELF.fetch(`${BASE}/attachments/${file}`, { headers: { authorization: `Bearer ${bridge}` } })).status).toBe(404)
+  })
 })

@@ -21,6 +21,7 @@ import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecor
 import type { BoardSession } from '../upstream/server/a2.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
 import { sqlTables } from '../upstream/store/sql.ts'
+import { carriedFiles } from '../upstream/store/project.ts'
 import type { MessageFilter, MessageTables, ThreadPosition } from '../upstream/store/types.ts'
 import { createTables, doDb } from './db.ts'
 import { createLogTables, DuplicateEventError, Log, registerSession, type NewEvent } from './log.ts'
@@ -103,6 +104,8 @@ function externalIdentity(author: ExternalAuthor, through: Identity['principal']
       avatar: platformAvatar(author.avatar),
       ...(through === null ? {} : { via: viaOf(through) }),
       platform,
+      // Who they are on the board is the importing sync's word too.
+      ...(author.person !== undefined ? { person: author.person } : {}),
       ...(through !== null && !through.id.startsWith('board:') ? { verified: true as const } : {}),
     } as Identity['actor'],
   }
@@ -521,7 +524,8 @@ export class BoardEngine {
     await this.delete({ author: by } as Caller, { id: value }, { trusted: true, asAuthor: false })
     return this.exclusive(async () => {
       const [posted] = this.log.history({ gte: id, lte: id })
-      const files = new Set(((posted?.payload as { attachments?: Attachment[] } | undefined)?.attachments ?? []).map((file) => file.id))
+      // Its own files, and the copies its links carried.
+      const files = new Set([...((posted?.payload as { attachments?: Attachment[] } | undefined)?.attachments ?? []).map((file) => file.id), ...carriedFiles(message)])
       const keys = new Set(this.storage.sql.exec<{ key: string }>('select key from board_external_messages where message_id = ?', id).toArray().map((row) => row.key))
       let events = 0
       let copies = 0
@@ -890,7 +894,6 @@ export class BoardEngine {
     const { access } = principal
     if (parsed.text.length > MESSAGE_TEXT_MAX) throw textTooLong()
     if ((parsed.attachments?.length ?? 0) > ATTACHMENTS_PER_MESSAGE_MAX) throw badRequest(`attachments: a message carries at most ${ATTACHMENTS_PER_MESSAGE_MAX}`)
-    if (parsed.sync?.length) throw notKeptHere('sync')
     const re = parsed.re === undefined ? undefined : messageAt(parsed.re)
     const labeled = Object.keys(parsed.labels ?? {}).length > 0
 
@@ -1027,7 +1030,11 @@ export class BoardEngine {
         return { ok: true as const }
       }
       if (revision !== undefined) atRevision(message, message.id, revision)
+      // Who deletes is recorded as who writes is: a platform user is who their sync says they are now.
+      // A redaction's delete is by an admin's author, with no actor to see.
+      const seen = caller.actor ? seenFor(caller, this.views.actors) : null
       await this.append([
+        ...(seen ? [seen] : []),
         // A root that's a task is canceled first, while it still wears its labels.
         ...(message.re === null ? canceledByDelete(message, caller) : []),
         { type: 'message.deleted', payload: { id: message.id, thread: message.thread, by: caller.author, from: opts.from ?? null } },
@@ -1323,11 +1330,19 @@ export class BoardEngine {
     return thread === null ? null : ((await this.tables.syncOf(thread))?.root ?? null)
   }
 
-  /** An import's links, as the board keeps them (upstream `linksOf`). */
-  private async linksOf(principal: Identity['principal'], links: readonly (Omit<Link, 'message'> & { message: string | null })[] | undefined): Promise<Link[] | undefined> {
+  /**
+   * An import's links, as the board keeps them (upstream `linksOf`): a file the importer copied
+   * for a snapshot is the attachment it stored, and with the message's own (`carried`) they come
+   * to at most what a message carries.
+   */
+  private async linksOf(principal: Identity['principal'], links: Extract<In<'syncImport'>, { op: 'links' }>['links'] | undefined, carried: number): Promise<Link[] | undefined> {
     if (!links) return undefined
+    const copied = [...new Set(links.flatMap((link) => link.snapshot?.files.flatMap((file) => (file.attachment ? [file.attachment] : [])) ?? []))]
+    if (carried + copied.length > ATTACHMENTS_PER_MESSAGE_MAX) throw badRequest(`links: a message carries at most ${ATTACHMENTS_PER_MESSAGE_MAX} files, its links' among them`)
+    const stored = new Map((await this.attachmentsFor(principal, copied)).map((attachment) => [attachment.id, attachment]))
     return Promise.all(
-      links.map(async ({ message: given, ...link }): Promise<Link> => {
+      links.map(async ({ message: given, snapshot: sent, ...rest }): Promise<Link> => {
+        const link = { ...rest, snapshot: sent && { ...sent, files: sent.files.map(({ attachment, ...file }) => (attachment ? { ...file, attachment: stored.get(attachment)! } : file)) } }
         const id = given === null ? null : indexOf(given)
         const found = id === null || id === 0 ? null : await this.tables.message(id)
         if (!found || found.deleted || !principal.access.readable(found.channel)) return { ...link, message: null } as Link
@@ -1371,7 +1386,7 @@ export class BoardEngine {
           origin: body.origin ?? null,
           from: body.from,
           ...(body.origin && !ownSync(caller) ? { importedBy: principal.id } : {}),
-          ...(body.links ? { links: await this.linksOf(principal, body.links) } : {}),
+          ...(body.links ? { links: await this.linksOf(principal, body.links, attachments.length) } : {}),
           introduces,
         })
         return message.id
@@ -1396,9 +1411,12 @@ export class BoardEngine {
     else if (body.op === 'react') await this.react(author, { id: ref_, emoji: body.emoji, remove: body.remove ?? false }, opts)
     else if (body.op === 'labels') await this.label(author, { id: ref_, set: body.set, unset: body.unset, if: body.if }, opts)
     else {
-      const links = (await this.linksOf(principal, body.links)) ?? []
+      const links = (await this.linksOf(principal, body.links, found.attachments.length)) ?? []
       await this.exclusive(async () => {
-        if (!found.deleted) await this.append([{ type: 'message.linked', payload: { id: found.id, thread: found.thread, links, by: author.author, from: body.from } }])
+        if (found.deleted) return
+        // writeLinks: who links is recorded as who writes is.
+        const seen = seenFor(author, this.views.actors)
+        await this.append([...(seen ? [seen] : []), { type: 'message.linked', payload: { id: found.id, thread: found.thread, links, by: author.author, from: body.from } }])
       })
     }
     return { message: ref_ }
