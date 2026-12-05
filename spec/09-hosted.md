@@ -412,7 +412,7 @@ team, and the hub's webhook route is namespaced by platform.
   only, as their last sign-in found them: a service token can't, even one that manages every
   channel. `bdx sync add github
   acme/www prs [--mirror]`, `bdx sync rm github acme/www`, and `bdx sync list` call them.
-  `sync` is also upstream's `vb sync <id> [target]`, so `bdx` takes `add`, `rm`, and `list` and
+  `sync` is also upstream's `vb sync <id>`, so `bdx` takes `add`, `rm`, and `list` and
   hands anything else to upstream's. A self-hosted board's sync is its code: there,
   `/admin/sync` answers 404.
 - **A GitHub row's repo is on the team's own account** (`<login>/<repo>`): the sync App's
@@ -599,7 +599,7 @@ team, and the hub's webhook route is namespaced by platform.
   - **A reaction made in Slack.** The adapter asks `conversations.replies` for the reacted
     message's thread. Over the limit, it uses the message itself as the thread, at once: a
     reaction to a root lands, and a reaction to a thread reply is lost.
-  - **Reading on demand** (upstream's `read`, `bdx sync <id> <target>`): 15 messages, once a
+  - **Reading on demand** (upstream's `read`, behind `GET /sources/:key/read`): 15 messages, once a
     minute. A second read in the minute fails with Slack's `ratelimited`.
   - **A link to a Slack message** in a board message, and upstream's check that a post went out
     under its author's name.

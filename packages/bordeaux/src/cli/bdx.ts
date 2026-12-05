@@ -587,7 +587,7 @@ async function main(argv: string[]) {
   if (word === 'gc') return gc(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'health') return health(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'tokens') return tokens(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
-  // `sync add|rm|list|link` are a hosted team's rows; `sync <id> [target]` is upstream's.
+  // `sync add|rm|list|link` are a hosted team's rows; `sync <id>` is upstream's.
   if (word === 'sync' && SYNC_ACTIONS.has(given ?? '')) return syncRows(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
 
   const app = createApp({ appName: 'bdx' })

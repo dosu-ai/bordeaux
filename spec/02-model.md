@@ -90,6 +90,7 @@ Rules that a port can easily miss:
 | Rule | Detail |
 | --- | --- |
 | Threads are one level deep | `re` is always the root. `replyTo` is the exact target only when that target isn't the root. |
+| Link copies | A link's snapshot may carry files a sync copied onto the board (`files[].attachment`, since 0.61.0). They count toward the message's 10, are indexed as its attachments (upstream `carriedFiles`), and are read, kept, and redacted with it. |
 | Tombstones | Deleting clears text, reactions, labels (including `board.task`), attachments, and links. Later edits, reactions, and labels are ignored. Attachment bytes stay, but readers are denied them. |
 | Text limits | At most 10,000 characters of GFM. No NUL characters, no lone surrogates. |
 | Mentions | Stored as `@[actor-id]` or `@[email]`, resolved by `board()` after the middleware runs. |
@@ -120,9 +121,11 @@ Rules that a port can easily miss:
 
 ### Actors
 
-- `actor.seen{actor,kind,handle,name,avatar,via?,platform?,host?,verified?}` is written **in
-  the same append** as the actor's first write, and again whenever any of those details
-  change.
+- `actor.seen{actor,kind,handle,name,avatar,via?,platform?,person?,host?,verified?}` is written
+  **in the same append** as the actor's first write, and again whenever any of those details
+  change. A delete and an import's `links` write it too (since 0.64.0). `person` is the person a
+  platform user is, as the sync that imported them last said: each import says it anew, so one
+  without it ends it.
 - Handles are display hints only. Several actors may share one.
 - The `byHandle` index is lowercased.
 - Mention resolution:
@@ -188,7 +191,8 @@ These events are hidden from `/events` unless `all` is set: `actor.seen`, `threa
 
 ## Multi-event appends that must stay atomic
 
-- `actor.seen` + `message.posted` (+ `thread.synced` for sync targets in the post).
+- `actor.seen` + `message.posted`. A post names no sync targets since 0.62.0, so it carries no
+  `thread.synced`.
 - Task root: `message.posted` + `task.created` [+ `task.ready`] [+ `task.expired` +
   `task.claimed`].
 - `task.completed` + one `task.ready` per dependent whose last open need it was.

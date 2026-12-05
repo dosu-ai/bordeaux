@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.60.0.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.64.0.
 
 Status key:
 
@@ -75,6 +75,8 @@ Status key:
 | Full GitHub event set | Connect forwards only `pull_request` | full set (own GitHub App) | + |
 | Sync on a hosted board | Connect, set up in Vercel's dashboard | GitHub, Linear, and Slack, as rows its owners set with `bdx sync add`, through Dosu's sync App, Linear app, and Slack app (spec 09); Slack's history reads are limited until the app is in Slack's Marketplace | Δ |
 | Typing, `readSource`, `joinSource`, link lookup | yes | yes | = |
+| Who a platform user is (`person` on a sync entry, 0.64.0) | yes | yes; `slackSync`, `githubSync`, and `linearSync` take it | = |
+| A link preview's files, copied onto the board (0.61.0) | yes | yes, kept and read as the message's own files | = |
 
 ## Clients
 

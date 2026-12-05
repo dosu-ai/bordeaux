@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.60.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.64.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.60.0+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.64.0+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -118,16 +118,19 @@ refused write on something it can read answers **403**, naming the permission.
 | `GET /events` | `events` | long-poll or SSE (see [Feed](#events)) |
 
 `PostBody` is `channel` XOR `re`, plus `text` (at most 10,000 characters; may be empty only
-with attachments), `labels?`, `attachments? (≤10)`, `sync? (≤10)` XOR `noSync?`, `id?` (1–200
-characters, for idempotency), and `after?` (replies only). A stale `after` answers 409
-`newer_message`, and a deleted reply counts as newer. An `after` outside the thread answers 400
-`invalid_after`.
+with attachments), `labels?`, `attachments? (≤10)`, `noSync?`, `id?` (1–200 characters, for
+idempotency), and `after?` (replies only). A stale `after` answers 409 `newer_message`, and a
+deleted reply counts as newer. An `after` outside the thread answers 400 `invalid_after`. Since
+0.62.0 a post names no sync targets: a body that still carries `sync` posts without it, as with
+any field the board doesn't know.
 
-### Sync attachment and sources
+### Where a thread syncs, and sources
+
+A thread syncs where the board's sync starts it or where it came in from. Since 0.62.0 nobody
+attaches one by hand: `POST /messages/:id/sync` is gone, and answers 404.
 
 | Route | Backend method | Notes |
 | --- | --- | --- |
-| `POST /messages/:id/sync` | upstream board route, via `syncReceipt` | `{ target }` → `{ target, attached }`. Needs `sync`. |
 | `GET /messages/:id/sync` | `synced` | → `{ targets[{target,key,thread,message,url,undelivered}] }` |
 | `GET /sources/:key/read` | `readSource` | Needs `manage` everywhere. Answers 404 `not_synced_here` unless this board runs `key`. |
 | `POST /sources/:key/join` | `joinSource` | Answers 403 `join_disabled` unless the entry opted in. |
@@ -176,6 +179,15 @@ All of these need `sync` where they apply. A caller narrowed by `x-board-can` al
 | `POST /sync/receipts` (`kind`: message, files, failed, thread) | `syncReceipt` |
 | `GET /sync/threads/:thread` · `GET /sync/find` · `GET /sync/copies` | `syncThread` · `syncFind` · `syncCopies` |
 | `POST /inbox/:key` · `GET /inbox/:key/next` · `POST /inbox/:key/:id/ack` · `GET /inbox/:key` | `inboxPush` · `inboxNext` · `inboxAck` · `inbox` |
+
+An import's `author` may carry `person`, the actor ID of the person the sync says that platform
+user is (since 0.64.0). The board records it on their `actor.seen` and shows it on their author
+view, as the sync's word: it grants nothing. A mentioned user's `person` is dropped. A link's
+`snapshot.files[].attachment` names a file the importer uploaded for it (since 0.61.0); the board
+keeps it as an attachment, readable wherever the message is, and a message's own files and its
+links' copies together come to at most 10 (400 otherwise). A link that names a board message the importer
+can read gets that message's snapshot instead, as upstream's `linksOf` does, so a copy sent with
+it isn't kept on the link.
 
 These routes exist so that sync can run **elsewhere**: in another deployment that reaches the
 board over HTTP. bordeaux MUST implement them even if it runs all its own sync in-process,

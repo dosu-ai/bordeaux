@@ -67,7 +67,7 @@ start at the repo root. When an upgrade moves something, update this page too.
 | Upstream | How | bordeaux | Spec |
 | --- | --- | --- | --- |
 | `dist/inspect/` (built from `src/inspect/app/`) | run (re-hosted asset) | `wrangler.jsonc` `assets`; served by `src/worker/inspect.ts` | [07](../../../spec/07-clients.md#inspector) |
-| `src/inspect/shell.ts`, `style.ts` | vendored | `src/worker/inspect.ts` | [07](../../../spec/07-clients.md#inspector) |
+| `src/inspect/shell.ts` | vendored | `src/worker/inspect.ts` | [07](../../../spec/07-clients.md#inspector) |
 | `src/inspect/handler.ts`, `page.ts`, `server.ts` | read | what the page calls; the proxy in `src/worker/inspect.ts` allows only the board's API | [07](../../../spec/07-clients.md#inspector) |
 
 ## Sync
