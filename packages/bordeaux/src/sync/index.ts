@@ -13,7 +13,7 @@ import { github, repos } from '@vercel/board/sync-github'
 import { linear } from '@vercel/board/sync-linear'
 import { channels, slack } from '@vercel/board/sync-slack'
 import { ConsoleLogger } from 'chat'
-import { into, mirror } from '@vercel/board/sync'
+import { into, mirror, type PersonOf } from '@vercel/board/sync'
 import { teams } from '@vercel/board/sync-linear'
 import { SYNC_REFRESH_BEFORE_MS, SyncLinkRefused, type SyncAccess, type SyncTokens, type TeamSync } from '../worker/config.ts'
 import type { BordeauxEnv } from '../worker/env.ts'
@@ -22,7 +22,7 @@ import { installationOf, installationRepos, toPkcs8 } from '../worker/github-app
 export { channels } from '@vercel/board/sync-slack'
 export { repos } from '@vercel/board/sync-github'
 export { teams } from '@vercel/board/sync-linear'
-export { into, mirror } from '@vercel/board/sync'
+export { into, mirror, type PersonOf } from '@vercel/board/sync'
 
 /** The secrets each platform reads, by name (`wrangler secret put <name>`). */
 export type SyncSecrets = {
@@ -56,8 +56,11 @@ function need(env: Env, platform: string, ...names: (keyof Env)[]): string[] | n
  */
 export const SLACK_CLIENT = { retryConfig: { retries: 3, factor: 2, minTimeout: 500, randomize: true }, timeout: 30_000 } as const
 
-/** A Slack workspace, as its app: `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET`. Null when one isn't set. */
-export function slackSync(env: Env, sync: Parameters<typeof slack>[1], options: { join?: boolean; debug?: boolean } = {}) {
+/**
+ * A Slack workspace, as its app: `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET`. Null when one isn't
+ * set. `person` says which person on the board a Slack user is, as upstream's `slack()` takes it.
+ */
+export function slackSync(env: Env, sync: Parameters<typeof slack>[1], options: { join?: boolean; debug?: boolean; person?: PersonOf } = {}) {
   const secrets = need(env, 'Slack', 'SLACK_BOT_TOKEN', 'SLACK_SIGNING_SECRET')
   if (!secrets) return null
   const [botToken, signingSecret] = secrets
@@ -71,9 +74,10 @@ export function slackSync(env: Env, sync: Parameters<typeof slack>[1], options: 
 /**
  * GitHub, as the board's own GitHub App (the one people sign in with): `GITHUB_APP_ID`,
  * `GITHUB_PRIVATE_KEY`, `GITHUB_INSTALLATION_ID`, and `GITHUB_WEBHOOK_SECRET`. `userName` is the
- * App's bot login (`acme-board[bot]`), so its own comments don't come back. Null when a secret isn't set.
+ * App's bot login (`acme-board[bot]`), so its own comments don't come back. `person` says which
+ * person on the board a GitHub user is, as upstream's `github()` takes it. Null when a secret isn't set.
  */
-export function githubSync(env: Env, sync: Parameters<typeof github>[1], options: { userName: string; botUserId?: number }) {
+export function githubSync(env: Env, sync: Parameters<typeof github>[1], options: { userName: string; botUserId?: number; person?: PersonOf }) {
   const secrets = need(env, 'GitHub', 'GITHUB_APP_ID', 'GITHUB_PRIVATE_KEY', 'GITHUB_INSTALLATION_ID', 'GITHUB_WEBHOOK_SECRET')
   if (!secrets) return null
   const [appId, privateKey, installationId, webhookSecret] = secrets
@@ -81,11 +85,11 @@ export function githubSync(env: Env, sync: Parameters<typeof github>[1], options
 }
 
 /** Upstream's GitHub provider on Chat SDK's adapter, as one App's installation: it mints the installation's tokens itself. */
-function githubApp(app: { appId: string; privateKey: string; installationId: number; webhookSecret: string; userName: string; botUserId?: number }, sync: Parameters<typeof github>[1]) {
+function githubApp(app: { appId: string; privateKey: string; installationId: number; webhookSecret: string; userName: string; botUserId?: number; person?: PersonOf }, sync: Parameters<typeof github>[1]) {
   const botUserId = app.botUserId !== undefined ? { botUserId: app.botUserId } : {}
   const adapter = createGitHubAdapter({ appId: app.appId, privateKey: toPkcs8(app.privateKey), installationId: app.installationId, webhookSecret: app.webhookSecret, userName: app.userName, ...botUserId })
   viewerDetects(adapter)
-  return github({ adapter, ...botUserId }, sync)
+  return github({ adapter, ...botUserId, ...(app.person ? { person: app.person } : {}) }, sync)
 }
 
 /** A repo's name, as GitHub allows it. */
@@ -170,15 +174,16 @@ function viewerDetects(adapter: ReturnType<typeof createGitHubAdapter>) {
 
 /**
  * Linear, as its app: `LINEAR_API_KEY`, or `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET` for an
- * OAuth app's client credentials, and `LINEAR_WEBHOOK_SECRET`. Null when one isn't set.
+ * OAuth app's client credentials, and `LINEAR_WEBHOOK_SECRET`. `person` says which person on the
+ * board a Linear user is, as upstream's `linear()` takes it. Null when one isn't set.
  */
-export function linearSync(env: Env, sync: Parameters<typeof linear>[1], options: { userName?: string } = {}) {
+export function linearSync(env: Env, sync: Parameters<typeof linear>[1], options: { userName?: string; person?: PersonOf } = {}) {
   const secrets = env.LINEAR_API_KEY ? need(env, 'Linear', 'LINEAR_WEBHOOK_SECRET', 'LINEAR_API_KEY') : need(env, 'Linear', 'LINEAR_WEBHOOK_SECRET', 'LINEAR_CLIENT_ID', 'LINEAR_CLIENT_SECRET')
   if (!secrets) return null
   const [webhookSecret, first, second] = secrets
   const base = { webhookSecret: webhookSecret!, ...(options.userName ? { userName: options.userName } : {}) }
   const adapter = env.LINEAR_API_KEY ? createLinearAdapter({ ...base, apiKey: first! }) : createLinearAdapter({ ...base, clientCredentials: { clientId: first!, clientSecret: second! } })
-  return linear({ adapter }, sync)
+  return linear({ adapter, ...(options.person ? { person: options.person } : {}) }, sync)
 }
 
 /**

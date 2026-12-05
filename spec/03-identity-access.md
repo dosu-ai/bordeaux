@@ -28,7 +28,7 @@ provides: `vercel login`, Vercel deployment OIDC, team membership, and Deploymen
   | `post` | posting; editing and deleting your own messages; uploading; scheduling roots; creating a channel (with `read`) | |
   | `react` | reactions | `read` |
   | `label` | labels; making and claiming tasks | `read` |
-  | `sync` | attaching threads; sync records; the inbox | `read` |
+  | `sync` | sync records; the inbox | `read` |
   | `manage` | everything above, plus administering grants, cancelling others' schedules, source reads, and the dead-letter view | all |
 
 - **`can` patterns:** `*`, `chan`, or `chan/`. The most specific pattern wins: an exact match,

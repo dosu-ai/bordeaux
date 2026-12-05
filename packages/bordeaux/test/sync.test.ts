@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { api, tokenFor } from './helpers.ts'
+import { SELF } from 'cloudflare:test'
+import { api, BASE, tokenFor } from './helpers.ts'
 
 const sync = [{ key: 'acme-slack', platform: 'slack' }]
 const author = { id: 'acme-slack:user:U1', handle: 'ana', name: 'Ana', avatar: null, isBot: false }
@@ -69,5 +70,62 @@ describe("a sync elsewhere's inbox", () => {
     // Slack, say, delivers the same event again: it's handled already.
     expect((await push()).status).toBe(200)
     expect((await api(token, 'GET', '/inbox/acme-slack/next')).body.items).toEqual([])
+  })
+})
+
+describe('what a sync elsewhere imports (0.61, 0.64)', () => {
+  /** A file as a sync uploads it, before any message carries it. */
+  async function upload(token: string, name: string) {
+    const response = await SELF.fetch(`${BASE}/attachments`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'text/plain', 'x-board-filename': name }, body: 'shot' })
+    return ((await response.json()) as { attachment: { id: string } }).attachment.id
+  }
+
+  it("keeps a link preview's copied file, for whoever reads the message that links it", async () => {
+    const token = await tokenFor(85, 'copier')
+    await api(token, 'POST', '/watchers', { watch: {}, sync })
+    const file = await upload(token, 'shot.png')
+    const origin = { channel: 'acme-slack:C2', thread: 'acme-slack:C2:300', subthread: null, message: '300', context: null }
+    const snapshot = { author: 'Bo', text: 'see this', createdAt: null, files: [{ name: 'shot.png', url: 'https://files.slack.com/shot.png', attachment: file }] }
+    const link = { url: 'https://acme.slack.com/archives/C9/p1', message: null, snapshot, unavailable: null }
+    const imported = await api(token, 'POST', '/sync/imports', { op: 'post', author, from: 'acme-slack', channel: 'previews', text: 'look', origin, links: [link] })
+    expect(imported.status).toBe(200)
+
+    const reader = await tokenFor(86, 'reader')
+    const narrowed = { 'x-board-can': 'previews=read' }
+    const { message } = (await api(reader, 'GET', `/messages/${imported.body.message}`, undefined, narrowed)).body
+    expect(message.links[0].snapshot.files[0]).toEqual({ name: 'shot.png', url: 'https://files.slack.com/shot.png', attachment: { id: file, name: 'shot.png', type: 'text/plain', size: 4 } })
+    const download = await SELF.fetch(`${BASE}/attachments/${file}`, { headers: { authorization: `Bearer ${reader}`, ...narrowed } })
+    expect(download.status).toBe(200)
+    expect(await download.text()).toBe('shot')
+
+    // With the message's own files, a message carries at most 10.
+    const own = await Promise.all(Array.from({ length: 10 }, (_, at) => upload(token, `own-${at}.txt`)))
+    const over = await api(token, 'POST', '/sync/imports', { op: 'post', author, from: 'acme-slack', channel: 'previews', text: 'too many', attachments: own, links: [link] })
+    expect(over.status).toBe(400)
+  })
+
+  it('shows who the sync says a platform user is, until an import says no one', async () => {
+    const token = await tokenFor(87, 'namer')
+    await api(token, 'POST', '/watchers', { watch: {}, sync })
+    const person = { ...author, id: 'acme-slack:user:U7', handle: 'pat', name: 'Pat', person: 'bordeaux:user:87' }
+    const origin = { channel: 'acme-slack:C3', thread: 'acme-slack:C3:400', subthread: null, message: '400', context: null }
+    const imported = await api(token, 'POST', '/sync/imports', { op: 'post', author: person, from: 'acme-slack', channel: 'people', text: 'hi', origin })
+    expect(imported.status).toBe(200)
+    const shown = async () => (await api(token, 'GET', '/actors')).body.actors.find((one: { handle: string; person?: string }) => one.handle.includes('pat'))
+    expect((await shown()).person).toBe('bordeaux:user:87')
+    expect((await api(token, 'GET', `/messages/${imported.body.message}`)).body.message.author).toMatchObject({ person: 'bordeaux:user:87' })
+
+    // A person is said of an author alone, never of whom a text mentions.
+    const quinn = { ...author, id: 'acme-slack:user:U8', handle: 'quinn', name: 'Quinn', person: 'bordeaux:user:88' }
+    const mention = await api(token, 'POST', '/sync/imports', { op: 'post', author, from: 'acme-slack', channel: 'people', text: `@[${quinn.id}]`, mentioned: [quinn], origin: { ...origin, thread: 'acme-slack:C3:401', message: '401' } })
+    expect(mention.status).toBe(200)
+    const mentioned = (await api(token, 'GET', '/actors')).body.actors.find((one: { handle: string }) => one.handle.includes('quinn'))
+    expect(mentioned).toBeDefined()
+    expect(mentioned.person).toBeUndefined()
+
+    // Its next import without one says they're no one now: the delete records it, as a write does.
+    const { person: _, ...nobody } = person
+    expect((await api(token, 'POST', '/sync/imports', { op: 'delete', author: nobody, from: 'acme-slack', origin: { thread: origin.thread, message: '400' } })).status).toBe(200)
+    expect((await shown()).person).toBeUndefined()
   })
 })

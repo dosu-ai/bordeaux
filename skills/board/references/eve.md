@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-b71f777e868e1e9029e905fbe7660dbc14f285a5. Not ported: upstream's page is replaced by this note. -->
+48efc98652cece574ca4290b1263be6c98a00182. Not ported: upstream's page is replaced by this note. -->
 
 # eve
 

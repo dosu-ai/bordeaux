@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PIN = { version: '0.60.0', commit: 'b71f777e868e1e9029e905fbe7660dbc14f285a5' }
+export const PIN = { version: '0.64.0', commit: '48efc98652cece574ca4290b1263be6c98a00182' }
 
 export const FILES = [
   // The board's data model: events, folds, and what they're made of.
@@ -61,9 +61,8 @@ export const FILES = [
   'server/watch-run.ts',
   'server/attempts.ts',
   'server/wait-until.ts',
-  // The inspector's page: its HTML shell, look, and policy (the hosted inspector, spec 07).
+  // The inspector's page: its HTML shell and policy (the hosted inspector, spec 07).
   'inspect/shell.ts',
-  'inspect/style.ts',
 ]
 
 const here = dirname(fileURLToPath(import.meta.url))
