@@ -21,7 +21,6 @@ import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecor
 import type { BoardSession } from '../upstream/server/a2.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
 import { sqlTables } from '../upstream/store/sql.ts'
-import { carriedFiles } from '../upstream/store/project.ts'
 import type { MessageFilter, MessageTables, ThreadPosition } from '../upstream/store/types.ts'
 import { createTables, doDb } from './db.ts'
 import { createLogTables, DuplicateEventError, Log, registerSession, type NewEvent } from './log.ts'
@@ -524,8 +523,8 @@ export class BoardEngine {
     await this.delete({ author: by } as Caller, { id: value }, { trusted: true, asAuthor: false })
     return this.exclusive(async () => {
       const [posted] = this.log.history({ gte: id, lte: id })
-      // Its own files, and the copies its links carried.
-      const files = new Set([...((posted?.payload as { attachments?: Attachment[] } | undefined)?.attachments ?? []).map((file) => file.id), ...carriedFiles(message)])
+      // Its own files; the copies its links ever carried join them as the log is scrubbed.
+      const files = new Set(((posted?.payload as { attachments?: Attachment[] } | undefined)?.attachments ?? []).map((file) => file.id))
       const keys = new Set(this.storage.sql.exec<{ key: string }>('select key from board_external_messages where message_id = ?', id).toArray().map((row) => row.key))
       let events = 0
       let copies = 0
@@ -542,6 +541,9 @@ export class BoardEngine {
           )
           .toArray()
         for (const row of rows) {
+          // A delete or a later links write takes copies out of the message's state, never out of the log.
+          const { links } = JSON.parse(row.payload) as { links?: Link[] }
+          for (const link of links ?? []) for (const file of link.snapshot?.files ?? []) if (file.attachment) files.add(file.attachment.id)
           this.storage.sql.exec('update bx_log set payload = ? where session = ? and idx = ?', JSON.stringify(scrubbed(row.type, JSON.parse(row.payload))), BOARD_SESSION, row.idx)
           events++
         }

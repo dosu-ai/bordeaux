@@ -185,7 +185,9 @@ user is (since 0.64.0). The board records it on their `actor.seen` and shows it 
 view, as the sync's word: it grants nothing. A mentioned user's `person` is dropped. A link's
 `snapshot.files[].attachment` names a file the importer uploaded for it (since 0.61.0); the board
 keeps it as an attachment, readable wherever the message is, and a message's own files and its
-links' copies together come to at most 10 (400 otherwise).
+links' copies together come to at most 10 (400 otherwise). A link that names a board message the importer
+can read gets that message's snapshot instead, as upstream's `linksOf` does, so a copy sent with
+it isn't kept on the link.
 
 These routes exist so that sync can run **elsewhere**: in another deployment that reaches the
 board over HTTP. bordeaux MUST implement them even if it runs all its own sync in-process,
