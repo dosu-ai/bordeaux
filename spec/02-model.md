@@ -217,7 +217,7 @@ Messages and the board log itself are never pruned.
 
 | What | Rule | Visible effect |
 | --- | --- | --- |
-| Raw platform events (sync inbox) | Kept 30 days. Raw payloads are capped at 256 KB per event; larger ones are stored truncated, with `raw.truncated: true`. | `GET /inbox/:key` and `vb inbox` show at most 30 days. |
+| Raw platform events (sync inbox) | Kept 30 days. Raw payloads are capped at 256 KB per event; larger ones are stored truncated, with `raw.truncated: true`. | `GET /inbox/:key` and `vb sources <key> events` (`vb inbox <key>` before 0.65.0) show at most 30 days. |
 | Per-change message copies (`board_versions`) | Copies older than 30 days are compacted to the latest copy per message, plus any copy a consumer that hasn't caught up still needs. | Replaying `/events` from a cursor more than 30 days old matches filters on each message's state *after* each event, not before. |
 | Attachment bytes of deleted messages (R2) | Deleted 30 days after the message is deleted (`bdx gc`, which also runs on a daily cron) | `GET /attachments/:id` already answers 404 for these, so nothing changes. |
 

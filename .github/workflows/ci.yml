@@ -30,10 +30,10 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       # Every group must pass, sync included: a fresh `wrangler dev` board per run.
-      - run: pnpm --filter @dosu/bordeaux conformance --groups core,paging,search,schedules,tasks,grants,schemas,attachments,watchers,sync
+      - run: pnpm --filter @dosu/bordeaux conformance --groups core,paging,search,schedules,tasks,inbox,grants,schemas,attachments,watchers,sync
         env:
           WRANGLER_SEND_METRICS: 'false'
       # The same against a hosted team at its own subdomain (spec 09).
-      - run: pnpm --filter @dosu/bordeaux conformance --hosted --groups core,paging,search,schedules,tasks,grants,schemas,attachments,watchers,sync
+      - run: pnpm --filter @dosu/bordeaux conformance --hosted --groups core,paging,search,schedules,tasks,inbox,grants,schemas,attachments,watchers,sync
         env:
           WRANGLER_SEND_METRICS: 'false'
