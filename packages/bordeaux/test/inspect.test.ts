@@ -30,6 +30,8 @@ describe('the hosted inspector', () => {
     const shell = await html.text()
     expect(shell).toContain('<meta name="inspect-base" content="/inspect">')
     expect(shell).not.toContain('inspect-named')
+    // The script's URL names the pinned version, so a cached app.js of the last pin is never served.
+    expect(shell).toContain('/app.js?v=0.67.0"')
 
     const app = await SELF.fetch(`${BASE}/inspect/app.js?v=0.67.0`)
     expect(app.status).toBe(200)

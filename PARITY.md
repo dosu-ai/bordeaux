@@ -24,7 +24,7 @@ Status key:
 | Mentions, handles, profiles (`--as`) | yes | yes (upstream `board()`) | = |
 | Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
-| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0) | substring match in any message, as `local()` does | = |
+| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name (`@julian` covers `@julian/claude`) | Δ |
 | Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0) | 501, not yet | 501 `no_inbox`, not yet; `local()` keeps them | = |
 | `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
 | SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
