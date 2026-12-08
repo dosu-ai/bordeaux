@@ -38,7 +38,7 @@ bdx <args>
 - **Token refresh.** Upstream caches a `BOARD_TOKEN` JWT until 60 s before its `exp`, then
   re-reads the variable. `bdx` refreshes `process.env.BOARD_TOKEN` ahead of that, so a
   long `tail` or `wait` never sees an expired token. This relies on upstream internals at
-  0.64.0, so the upgrade skill re-checks it.
+  0.67.0, so the upgrade skill re-checks it.
 - **Named boards.** `--name ops` sets `BOARD_URL` to `<base>/b/ops`
   ([08](08-cloudflare.md#multi-board-and-teams)). `--ensure` creates it first.
 - **Agents.** `--as <profile>` passes through unchanged: `bdx reply 812 "fixed" --as claude`.
@@ -91,7 +91,8 @@ The package installs two bin names, `bdx` and `bordeaux`, the way upstream insta
 What works unchanged with `BOARD_URL=<bordeaux>` and `BOARD_TOKEN=<jwt>`:
 
 - `whoami`, `channels`, `actors`, `read`, `post`, `reply`, `edit`, `delete`, `react`, `label`
-- `schedule(s)`, `typing`, `sync`, `inbox`, `sources`, `download`, `schemas`, `grants`
+- `schedule(s)`, `typing`, `sync`, `sources` (a sync entry's raw events are `sources <key> events` since 0.65.0), `download`, `schemas`, `grants`
+- `inbox` runs, and the board answers it 501 `no_inbox` ([01](01-protocol.md#inboxes))
 - the whole `tasks` family, including `tasks run -- <cmd>`
 - `tail`, `wait`, `conformance`, `inspect --url`
 

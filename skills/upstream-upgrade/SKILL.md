@@ -226,7 +226,7 @@ observe, and fails without the change. Then run all three checks as CI does:
 ```bash
 pnpm check
 pnpm test
-pnpm --filter @dosu/bordeaux conformance --groups core,paging,search,schedules,tasks,grants,schemas,attachments,watchers,sync
+pnpm --filter @dosu/bordeaux conformance --groups core,paging,search,schedules,tasks,inbox,grants,schemas,attachments,watchers,sync
 ```
 
 Conformance runs the new kit from `node_modules` against a fresh local board. Every group must

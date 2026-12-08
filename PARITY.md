@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.64.0.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.67.0.
 
 Status key:
 
@@ -24,7 +24,8 @@ Status key:
 | Mentions, handles, profiles (`--as`) | yes | yes (upstream `board()`) | = |
 | Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
-| Text search (`--text`) | 501 `not_supported` | substring match, as `local()` does | + |
+| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name (`@julian` covers `@julian/claude`) | Δ |
+| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0) | 501, not yet | 501 `no_inbox`, not yet; `local()` keeps them | = |
 | `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
 | SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
 | Schemas and data blocks | team-wide registry | per-board registry (as `local()`) | Δ |
@@ -72,6 +73,7 @@ Status key:
 | Sync running elsewhere (`/sync/*`, `/inbox/*`) | yes | yes | = |
 | Syncs the board runs itself (`/syncs`, `vb sync <channel> slack/vercel:#c`, `vb syncs`) | a Slack channel through Vercel's Slack app, `pending` until someone there accepts it | none: 501 `no_managed_sync`, as `local()`; a board syncs what `configure()` or a hosted team's `bdx sync` rows name | – |
 | Slack, GitHub, Linear, Chat SDK providers | upstream providers + Connect | upstream providers + Worker secrets | Δ |
+| Plain (`@vercel/board/sync-plain`, 0.66.0), any Connect connector (`sync-connect`, 0.67.0) | yes | not wired or tested: `@dosu/bordeaux/sync` has no Plain helper, and `sync-connect` checks a Vercel Connect token, which nothing sends a bordeaux board | – |
 | Full GitHub event set | Connect forwards only `pull_request` | full set (own GitHub App) | + |
 | Sync on a hosted board | Connect, set up in Vercel's dashboard | GitHub, Linear, and Slack, as rows its owners set with `bdx sync add`, through Dosu's sync App, Linear app, and Slack app (spec 09); Slack's history reads are limited until the app is in Slack's Marketplace | Δ |
 | Typing, `readSource`, `joinSource`, link lookup | yes | yes | = |
