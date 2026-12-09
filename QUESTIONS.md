@@ -41,4 +41,6 @@ release.
 
 ## Open questions
 
-None right now.
+| # | Question | Recommendation | Spec |
+| --- | --- | --- | --- |
+| <a id="q15"></a>Q15 | An MCP server for agents with no shell? (2026-12-09) | **Yes, remote, one per team at `<team URL>/mcp`, with Vercel MCP's board tools by name and arguments** ([captured](vercel-board-mcp-spec.json)). Never decided before: upstream ships no MCP code, since Vercel's board tools live in Vercel's own server, `mcp.vercel.com`, which can't reach a bordeaux board. The tools call a handle's methods (`board().as(profile)`), acting as the signed-in person, so `board()` stays the policy; not upstream's `vb()`, which runs one call at a time per isolate. Clients are to sign in by MCP's OAuth (2026-07-28) against the board's own issuer, with GitHub's web flow; that is part 2, not built, and until then a client sends a token from `bdx token --mcp`. A stdio `bdx mcp` is not worth it: an agent with a shell has `bdx` and the skill. Part 1, `/mcp`, is built (2026-12-09). | [10](spec/10-mcp.md) |

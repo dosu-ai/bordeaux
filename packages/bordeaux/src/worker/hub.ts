@@ -2,7 +2,7 @@
 // GitHub org or person signs up by installing the App; GitHub sends them to /setup, and the App's
 // installation events to /__bordeaux/github/events. Both make the same team.
 import { HttpError } from '@vercel/board'
-import { bordeauxTokens, directory } from './auth.ts'
+import { bearer, bordeauxTokens, directory } from './auth.ts'
 import { broker } from './broker.ts'
 import { devSignIn } from './dev.ts'
 import type { BordeauxEnv } from './env.ts'
@@ -225,7 +225,7 @@ const view = (record: TeamRecord, at: URL) => ({
 async function operate(request: Request, env: BordeauxEnv, at: URL): Promise<Response> {
   const operators = operatorTeam(env, at)
   if (!operators) return refuse(404, 'not_found', 'this hub has no operators: set BORDEAUX_OPERATOR_ORG')
-  const credential = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? null
+  const credential = bearer(request)
   let principal
   try {
     principal = await bordeauxTokens(env, operators, credential, at.origin)

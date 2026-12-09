@@ -14,6 +14,7 @@ import { devSignIn } from './dev.ts'
 import { fanOut, tend } from './operate.ts'
 
 import { inspect } from './inspect.ts'
+import { MCP, mcp } from '../mcp/index.ts'
 import { collectAll, GC_CRON, scheduledCheck } from './health.ts'
 export { BoardDO } from '../engine/do.ts'
 export { TailDO } from '../engine/tail.ts'
@@ -34,6 +35,7 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
   if (revoked) return revoked
   if (pathname === '/.well-known/jwks.json') return Response.json(await directory(env, team).jwks(), { headers: { 'cache-control': 'public, max-age=300' } })
   if (pathname.startsWith('/auth/')) return broker(request, env, team)
+  if (pathname === MCP) return mcp(request, env, team)
   if (pathname.startsWith('/admin/')) {
     // Who's asking, as the default board knows them.
     const board = boardOf(env, team, null)

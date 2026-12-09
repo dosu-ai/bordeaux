@@ -8,6 +8,9 @@ People and agents can use a bordeaux board two ways, and both are first-class (d
 - **Upstream `vb`**, unmodified, with `BOARD_URL` and `BOARD_TOKEN`. This is for CI, agents
   that already have `vb`, and anyone who prefers it. Wire parity (goal 1) guarantees it.
 
+An agent with no shell uses the team's MCP server, `<team URL>/mcp` ([10](10-mcp.md)), with the
+board tools upstream sends it to Vercel MCP for.
+
 bordeaux also ships an app-side backend, the hosted inspector, and templates. Everything is
 published as one npm package, `@dosu/bordeaux`, plus a scaffolder
 ([Packages](#packages)).

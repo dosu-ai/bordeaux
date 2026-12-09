@@ -30,6 +30,8 @@ type Store = { current: string | null; boards: Record<string, Saved> }
 const FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'bordeaux', 'credentials.json')
 /** Refresh this long before an access token runs out: upstream re-reads BOARD_TOKEN 60 s before. */
 const EARLY_MS = 5 * 60_000
+/** An MCP token goes into a client that keeps it, so `bdx token --mcp` never hands out one with less than half its hour left. */
+const MCP_EARLY_MS = 30 * 60_000
 
 function fail(message: string, code = 1): never {
   process.stderr.write(`bdx: ${message}\n`)
@@ -115,19 +117,21 @@ function boardUrl(args: string[]): string | null {
  * A fresh access token for the board at `url`, made out to it (a token for one board isn't
  * another's), renewing the sign-in when the one kept is close to running out.
  */
-async function accessToken(url: string, force = false): Promise<string> {
-  const found = await tokenOrWhy(url, force)
+/** How a token is fetched: `force` renews it however long it has left, `early` is how much it must have left, `deployment` is whose sign-in, when `url` isn't a board's. */
+type TokenOptions = { force?: boolean; early?: number; deployment?: string }
+
+async function accessToken(url: string, options: TokenOptions = {}): Promise<string> {
+  const found = await tokenOrWhy(url, options)
   return 'token' in found ? found.token : fail(found.why)
 }
 
 /** `accessToken`, saying why there's none instead of exiting: what `bdx doctor` reports. */
-async function tokenOrWhy(url: string, force = false): Promise<{ token: string } | { why: string }> {
-  const deployment = deploymentOf(url)
+async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string }> {
   const store = load()
   const saved = store.boards[deployment]
   if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}` }
   const kept = saved.tokens?.[url]
-  if (!force && kept && Date.parse(kept.expires_at) - Date.now() > EARLY_MS) return { token: kept.access_token }
+  if (!force && kept && Date.parse(kept.expires_at) - Date.now() > early) return { token: kept.access_token }
   const renewed = await post(`${deployment}/auth/token`, { grant_type: 'refresh_token', refresh_token: saved.refresh_token, ...(url !== deployment ? { audience: url } : {}) })
   if (renewed.status !== 200) return { why: String((renewed.json as { error_description?: string }).error_description ?? `your sign-in to ${deployment} has ended: run bdx login ${deployment}`) }
   const issued = renewed.json as { access_token: string; refresh_token: string; expires_at: string }
@@ -553,6 +557,7 @@ bordeaux:
   export > board.jsonl                a board's whole log (--name <board> for a named one)
   import <file>                       an export, into a board that has nothing yet
   token                               print a fresh access token (export BOARD_TOKEN=$(bdx token))
+  token --mcp                         a token for the team's MCP server, for an MCP client
   health                              a board's queues, dead letters, and sync [--json]
   dead-letters [--retry <id>]         what its queues gave up on [--consumer <owner>], or retry one
   gc                                  run a board's retention now (it also runs daily)
@@ -636,8 +641,12 @@ async function main(argv: string[]) {
     return
   }
   if (word === 'token') {
-    const url = boardUrl(argv) ?? fail('no board: run bdx login <url>')
-    process.stdout.write(`${await accessToken(url, argv.includes('--fresh'))}\n`)
+    const force = argv.includes('--fresh')
+    // --mcp: a token for the team's MCP server, which no board takes (spec 10).
+    if (argv.includes('--mcp')) {
+      const deployment = deploymentUrl(argv) ?? fail('no board: run bdx login <url>')
+      process.stdout.write(`${await accessToken(`${deployment}/mcp`, { force, early: MCP_EARLY_MS, deployment })}\n`)
+    } else process.stdout.write(`${await accessToken(boardUrl(argv) ?? fail('no board: run bdx login <url>'), { force })}\n`)
     return
   }
   // Upstream sends these to Vercel's API; a bordeaux deployment keeps its team's boards itself.
