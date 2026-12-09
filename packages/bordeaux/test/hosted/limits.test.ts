@@ -54,6 +54,10 @@ describe("a hosted team's limits", () => {
     expect(second.status).toBe(413)
     expect(second.body).toMatchObject({ error: { code: 'limit_data' } })
     expect((await call(url, token, 'GET', '/messages?channel=general')).body.messages).toHaveLength(1)
+    // An inbox still reads, but takes no new item or follow.
+    expect((await call(url, token, 'GET', '/me/inbox')).status).toBe(200)
+    expect((await call(url, token, 'POST', '/me/inbox', { id: first.body.message.id })).body).toMatchObject({ error: { code: 'limit_data' } })
+    expect((await call(url, token, 'POST', '/me/inbox/follow', { channel: 'general' })).body).toMatchObject({ error: { code: 'limit_data' } })
     expect((await call(url, token, 'POST', `/messages/${first.body.message.id}/delete`, {})).status).toBe(200)
   })
 

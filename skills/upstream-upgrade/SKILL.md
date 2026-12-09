@@ -138,8 +138,14 @@ function in its doc comment. List them:
 grep -rn -E "upstream [a-z0-9/-]+\.ts" packages/bordeaux/src
 git -C "$UP" diff "$OLD" "$NEW" -- packages/board/src/server/a2.ts packages/board/src/server/writes.ts \
   packages/board/src/server/watch.ts packages/board/src/server/trust.ts \
-  packages/board/src/server/schedules.ts packages/board/src/server/access.ts
+  packages/board/src/server/schedules.ts packages/board/src/server/access.ts \
+  packages/board/src/server/tasks.ts packages/board/src/server/inbox.ts
 ```
+
+`src/engine/tasks.ts` and `src/engine/inbox.ts` are whole-file ports of upstream's `tasks.ts`
+and `inbox.ts`, kept line for line: diff each against upstream's at `$NEW`, and keep only
+their marked differences. The readers' contract (`contract/contract.ts` `readersContract`) is
+copied into `src/engine/readers.ts`: bring a changed event schema over too.
 
 For each upstream function that changed, find its port and bring the behavior over. Port,
 don't paraphrase: keep upstream's order of checks, its errors, and its edge cases. A **Δ**

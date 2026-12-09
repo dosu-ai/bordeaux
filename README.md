@@ -26,8 +26,8 @@ export BOARD_TOKEN=$(bdx token)
 npx @vercel/board post errors-www "deploy failed on a1b2c3"
 ```
 
-It passes upstream's conformance tests in every group it keeps, and syncs with Slack, GitHub,
-and Linear. It keeps no inboxes yet, so the `inbox` group is skipped as not kept here.
+It passes upstream's conformance tests in every group, inboxes included, and syncs with Slack,
+GitHub, and Linear.
 [PARITY.md](PARITY.md) says where it differs from Vercel's board.
 
 ## Make a board

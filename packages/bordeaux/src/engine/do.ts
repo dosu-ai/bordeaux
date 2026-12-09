@@ -36,14 +36,16 @@ export type WireError = { status: number; code: string; message: string; hint?: 
 export type Envelope = { ok: true; value: unknown } | { ok: false; error: WireError }
 
 /** The methods this board answers itself; the rest answer 501. */
-const KEPT = ['channels', 'createChannel', 'actors', 'channelMessages', 'threads', 'message', 'posted', 'post', 'edit', 'delete', 'react', 'label', 'events', 'schemas', 'schema', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'attachment', 'schedule', 'schedules', 'cancelSchedule', 'tasks', 'createTask', 'createTasks', 'createdTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'watchers', 'register', 'matches', 'ack', 'synced', 'linked', 'syncImport', 'syncReceipt', 'syncThread', 'syncFind', 'syncCopies', 'inboxPush', 'inboxNext', 'inboxAck', 'inbox', 'typing', 'readSource', 'joinSource'] as const
+const KEPT = ['channels', 'createChannel', 'actors', 'channelMessages', 'threads', 'message', 'posted', 'post', 'edit', 'delete', 'react', 'label', 'events', 'schemas', 'schema', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'attachment', 'schedule', 'schedules', 'cancelSchedule', 'tasks', 'createTask', 'createTasks', 'createdTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'watchers', 'register', 'matches', 'ack', 'synced', 'linked', 'syncImport', 'syncReceipt', 'syncThread', 'syncFind', 'syncCopies', 'inboxPush', 'inboxNext', 'inboxAck', 'inbox', 'typing', 'readSource', 'joinSource', 'inboxItems', 'inboxEvents', 'addInboxItem', 'removeInboxItem', 'markInboxItem', 'snoozeInboxItem', 'follow', 'unfollow', 'follows'] as const
 type Kept = (typeof KEPT)[number]
 
 /**
  * What a hosted team over its data limit can't do (spec 09, "Limits"): everything that adds to the
- * board, but deleting a message and canceling a schedule, which stop more coming.
+ * board, but deleting a message and canceling a schedule, which stop more coming. Of an inbox's
+ * methods, adding an item and following add to it; reading, marking, snoozing, removing, and
+ * unfollowing don't, though a read keeps a little bookkeeping.
  */
-const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource'])
+const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource', 'addInboxItem', 'follow'])
 
 /** How often a hosted board tells its team's directory what it stores, at most. */
 const REPORT_MS = 60_000
@@ -261,7 +263,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   async tailFollow(after: number, waitMs: number) {
     return this.reloader.spell(async () => {
       await this.engine.ready
-      const events = await this.engine.follow(after, waitMs)
+      const events = await this.engine.followLog(after, waitMs)
       const own = this.env.CF_VERSION_METADATA
       return { events, version: own ? { id: own.id, timestamp: own.timestamp } : undefined }
     })

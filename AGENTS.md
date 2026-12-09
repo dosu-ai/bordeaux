@@ -172,7 +172,8 @@ Worker → upstream `board()` → `durable()` backend → the board's Durable Ob
   canned decorations, keyword triggers, heuristics that rewrite a message. Deliver what the
   author wrote and give agents the tools.
 - **One log per board.** Every board fact is an event in the DO's `bx_log`, in session
-  `board`, `access`, `schemas`, `schedules`, or `admin` (redactions). Tables and folds are
+  `board`, `access`, `schemas`, `schedules`, `admin` (redactions), or a reader's
+  (`reader:<actor>`, `following:<actor>`: their inbox and follows). Tables and folds are
   built from it with upstream's code (`src/upstream/store/sql.ts`, `contract/folds.ts`);
   nothing else writes them, except retention pruning old `board_versions` copies and
   redaction (spec 02). The log is append-only but for that one path: `bdx redact` rewrites

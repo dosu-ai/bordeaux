@@ -29,6 +29,8 @@ we have inferred A2's semantics from how board calls it.
 | `registry` | `watchers.registered` | one current registration per principal |
 | `watch:<id>`, `watch:@<principal>` | `watch.matched`, `.leased`, `.acked`, `.expired`, `.failed`, `.skipped` | match queues |
 | `inbox:<key>:<channel>`, `inboxes` | `external.received`, `inbox.opened` | raw platform events; disposable |
+| `reader:<actor>` | `item.arrived`, `.added`, `.removed`, `.read`, `.unread`, `.snoozed`, `.woke` | one actor's inbox; its index is the inbox's cursor ([01](01-protocol.md#inboxes)) |
+| `following:<actor>` | `channel.followed`, `.unfollowed`, `thread.followed`, `.unfollowed`, `thread.posted`, `log.taken` | what an actor follows, and how far the board's log was gone through for them |
 
 Requirements on the log:
 

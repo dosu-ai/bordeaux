@@ -39,10 +39,16 @@ const SCHEMAS: Record<string, Schemas> = { [BOARD_SESSION]: boardEvents as Schem
 export const registerSession = (session: string, schemas: Schemas) => {
   SCHEMAS[session] = schemas
 }
+/** Sessions named by a prefix and what follows it, one per actor: readers' inboxes (`reader:<actor>`). */
+const PREFIXED: [string, Schemas][] = []
+export const registerSessions = (prefix: string, schemas: Schemas) => {
+  PREFIXED.push([prefix, schemas])
+}
+const schemasOf = (session: string) => SCHEMAS[session] ?? PREFIXED.find(([prefix]) => session.startsWith(prefix))?.[1]
 
 /** Checks an event's payload as its session's contract does, keeping what it parses to. */
 function checked(session: string, event: NewEvent): unknown {
-  const schema = SCHEMAS[session]?.[event.type]
+  const schema = schemasOf(session)?.[event.type]
   if (!schema) throw new Error(`no ${session} event type ${event.type}`)
   try {
     return schema.parse(event.payload)

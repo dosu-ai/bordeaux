@@ -19,17 +19,6 @@ const METHODS = 'discovery me inboxItems inboxEvents addInboxItem removeInboxIte
 /** What a board here answers a managed sync's routes: it runs none, and Vercel's board does (upstream a2.ts `noManagedSync`). */
 const noManagedSync = () => new HttpError(501, 'no_managed_sync', "this board runs no syncs of its own: Vercel's board does, and a bordeaux board syncs what its deployment's configure() names, or a hosted team's bdx sync rows")
 
-/** The methods of a caller's own inbox (upstream serve.ts `INBOX_METHODS`). */
-const INBOX_METHODS = 'inboxItems inboxEvents addInboxItem removeInboxItem markInboxItem snoozeInboxItem follow unfollow follows'.split(' ')
-
-/**
- * What a board here answers an inbox's routes: it keeps none yet (upstream protocol.ts: "501
- * `no_inbox` where the board keeps none, as every inbox method answers there").
- * Δ upstream's own boards and Vercel's (since 0.69.0) keep them (`server/inbox.ts`); bordeaux
- * hasn't ported it (PARITY.md).
- */
-const noInbox = () => new HttpError(501, 'no_inbox', "this board keeps no inboxes yet")
-
 /** Each board's binding, once board() has bound it in this isolate: what a schedule's send posts through. */
 const bindings = new Lru<string, BoardBinding>(500)
 export const bindingOf = (team: string, name: string | null) => bindings.get(boardKey(team, name)) ?? null
@@ -135,9 +124,6 @@ export function durable(env: BordeauxEnv, current: () => Team, name: string | nu
   // a2.ts `createSync`, `syncs`, `removeSync`): answered here, with no call to the board's DO.
   // Δ the message names what syncs a bordeaux board, not board({ sync }).
   for (const method of ['createSync', 'syncs', 'removeSync']) local[method] = async () => { throw noManagedSync() }
-
-  // Answered here too, with no call to the board's DO.
-  for (const method of INBOX_METHODS) local[method] = async () => { throw noInbox() }
 
   const methods = Object.fromEntries(METHODS.map((method) => [method, local[method] ?? remote(method)]))
 
