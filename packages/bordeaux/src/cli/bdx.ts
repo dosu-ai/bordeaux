@@ -87,7 +87,8 @@ async function login(url: string) {
 }
 
 /** The deployment a board's URL is on: a named board is at `<deployment>/b/<name>`. */
-const deploymentOf = (url: string) => url.replace(/\/b\/[^/]+$/, '')
+/** The deployment a board's URL, or its MCP server's (`<deployment>/mcp`), is on. */
+const deploymentOf = (url: string) => url.replace(/\/(?:b\/[^/]+|mcp)$/, '')
 
 /** The deployment this run uses: --url, BOARD_URL, or the one you last signed in to. */
 function deploymentUrl(args: string[]): string | null {
@@ -489,6 +490,7 @@ bordeaux:
   export > board.jsonl                a board's whole log (--name <board> for a named one)
   import <file>                       an export, into a board that has nothing yet
   token                               print a fresh access token (export BOARD_TOKEN=$(bdx token))
+  token --mcp                         a token for the team's MCP server, for an MCP client
   health                              a board's queues, dead letters, and sync [--json]
   dead-letters [--retry <id>]         what its queues gave up on [--consumer <owner>], or retry one
   gc                                  run a board's retention now (it also runs daily)
@@ -572,7 +574,8 @@ async function main(argv: string[]) {
     return
   }
   if (word === 'token') {
-    const url = boardUrl(argv) ?? fail('no board: run bdx login <url>')
+    // --mcp: a token for the team's MCP server, which no board takes (spec 10).
+    const url = argv.includes('--mcp') ? `${deploymentUrl(argv) ?? fail('no board: run bdx login <url>')}/mcp` : (boardUrl(argv) ?? fail('no board: run bdx login <url>'))
     process.stdout.write(`${await accessToken(url, argv.includes('--fresh'))}\n`)
     return
   }

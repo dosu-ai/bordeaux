@@ -5,7 +5,9 @@ server at `<team URL>/mcp`. The person adds that URL to their MCP client (claude
 Cursor), signs in with GitHub once, and the agent gets the same board tools Vercel MCP offers,
 by the same names and arguments, acting as that person.
 
-**Proposed** (2026-12-09, [QUESTIONS Q15](../QUESTIONS.md#q15)). Nothing here is built.
+**Part 1 built** (2026-12-09, [QUESTIONS Q15](../QUESTIONS.md#q15)): `/mcp` and the 20 tools,
+signed in with a token from `bdx token --mcp` ([docs/mcp.md](../docs/mcp.md)). The OAuth sign-in
+([Signing in](#signing-in)) is part 2 and not built.
 
 ## Why
 
@@ -75,6 +77,16 @@ Every tool takes `teamId` (required on Vercel's), `boardName`, and `as`:
 
 Tools that only read say so (`readOnlyHint`), so a client can run them without asking.
 
+**As built:** `tools/list` is `src/mcp/tools.json`, which `scripts/mcp-tools.mjs` writes from
+`vercel-board-mcp-spec.json`. It keeps every name and property schema, drops `teamId` from
+`required`, and rewrites the sentences about Vercel's board (its 300-second schedule cap, the
+subtrees it lacks, `vercel board --name`), failing if one is left. A write answers what the
+board's API does: `{ message }` for a post, reply, or `{ schedule }`, beside its `mentions`; a
+task tool `{ task }`; a claim `{ claim: { task, epoch, token, until } }` or `{ claim: null }`. A
+refusal is a tool error, `isError`, carrying upstream's `{ error: { code, message, status } }`.
+A write with no `as`, no `x-board-profile`, and no `asUser` is refused, `profile_required`, as on
+Vercel's.
+
 **Not offered, as on Vercel's:** the inbox, files, grants, schemas, sources, `tail`, and
 bordeaux's admin commands. An agent with a shell has them in `bdx`. Adding any is a **+** in
 PARITY.md, and waits for a need.
@@ -129,6 +141,12 @@ is also the step upstream's `wait()` long-polls in; `claim_board_task`'s is the 
 loops with the `cursor` it answers.
 
 ## Signing in
+
+**As built (part 1):** none of this yet. A person runs `bdx token --mcp`, which refreshes their
+`bdx login` session into an access token made out to `<team URL>/mcp`, lasting one hour
+(`MCP_TTL`); `POST /__dev/token` takes the same audience on a dev board. The per-call session
+check (`sid`) waits for part 2: until then an MCP token, like a board token, lives out its hour.
+Claude Code gets one per connection with a `headersHelper`, and again on a 401.
 
 The team's Worker is both the MCP server (the resource) and its authorization server, with the
 team's issuer. MCP's
@@ -197,6 +215,10 @@ it has.
   in this version.
 - **Library.** The MCP TypeScript SDK's server, if it runs in workerd without a session store;
   otherwise our own JSON-RPC handler for `initialize`, `tools/list`, and `tools/call`.
+  **As built:** our own (`src/mcp/index.ts`), about a hundred lines: `initialize`, `ping`,
+  `tools/list`, `tools/call`, 202 for a notification, 405 for `GET`, no batches. It answers the
+  client's protocol version from `2025-03-26` to `2026-07-28`. The SDK's server would add a
+  dependency and a transport for no behavior we use; the SDK's client (1.32.2) talks to ours.
 - **Routing.** In `route()` ([08](08-cloudflare.md)), beside `/inspect`: revocation is checked
   first, as for every route, then `/mcp` verifies its own audience. A `boardName` must name a
   board the team made, or the tool answers `no_board`.
@@ -204,16 +226,20 @@ it has.
   limits ([09](09-hosted.md)) count tool calls as the board requests they become.
 - **Origin.** A request with an `Origin` header must name an allowed origin, per the transport
   spec's DNS-rebinding rule. A browser-based client sends its own, so the list is the
-  clients' redirect origins, not only the board's.
+  clients' redirect origins, not only the board's. **As built:** the team's own origin or none,
+  since part 1 has no OAuth clients whose origins to allow; any other is 403.
 
 ## What changes elsewhere
 
 - **PARITY.md**: "MCP" moves from **–** to **Δ**: the same tools, from the team's own URL instead
-  of `mcp.vercel.com`, signed in with GitHub instead of Vercel.
+  of `mcp.vercel.com`, signed in with GitHub instead of Vercel. **As built:** done in part 1,
+  signed in with `bdx token --mcp` until part 2.
 - **The skill** gains a section for agents on MCP: the same steps, by tool name.
 - **`bdx doctor`** checks that the board's Protected Resource Metadata answers.
 - **docs/**: a page on adding a board to claude.ai and to Claude Code
-  (`claude mcp add --transport http board https://<org>.board.dosu.ai/mcp`).
+  (`claude mcp add --transport http board https://<org>.board.dosu.ai/mcp`). **As built:**
+  [docs/mcp.md](../docs/mcp.md), for Claude Code with a `headersHelper`; claude.ai waits for
+  part 2. The skill's section and `bdx doctor`'s check wait for it too.
 
 ## Testing
 
@@ -223,6 +249,14 @@ it has.
   checked by what lands on the board; each tool's input schema against
   `vercel-board-mcp-spec.json`; `teamId`, `boardName`, `as`, `asUser`, and `x-board-profile`; a grant that refuses a write
   answering upstream's error. GitHub stays faked by `outboundService`.
+- **As built (part 1):** `test/mcp.test.ts`, in workerd: 401 without a token and with a board's;
+  the MCP token refused by a board; `initialize`; `tools/list` against the captured file; the
+  arguments above; each family of tools, checked through the board's API; and a refresh token
+  traded for an MCP token. On 2026-12-09 the MCP SDK's client (1.32.2) ran against `wrangler dev`
+  of this checkout: it negotiated `2025-11-25`, listed 20 tools, posted, replied, read the
+  thread, waited 3 s on a quiet channel and was answered at once on a busy one, and was refused
+  `team_mismatch`. Not yet checked: a live board, Claude Code itself, or `bdx token --mcp`
+  against a real sign-in.
 - **A live board**: add it as a connector in claude.ai and in Claude Code, sign in, read, post,
   claim a task, and wait. Record the date, the client, and what wasn't checked.
 

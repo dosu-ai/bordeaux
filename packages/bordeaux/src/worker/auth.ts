@@ -26,7 +26,8 @@ async function keySet(env: BordeauxEnv, team: Team, refresh: boolean) {
   return found.set
 }
 
-async function verified(env: BordeauxEnv, team: Team, token: string, audience: string): Promise<JWTPayload> {
+/** A token from the team's own issuer, made out to `audience`: its claims, or why not. */
+export async function verified(env: BordeauxEnv, team: Team, token: string, audience: string): Promise<JWTPayload> {
   const options = { issuer: team.url, audience, algorithms: ['ES256'] }
   try {
     return (await jwtVerify(token, await keySet(env, team, false), options)).payload

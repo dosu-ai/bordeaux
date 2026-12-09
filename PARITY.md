@@ -90,6 +90,6 @@ Status key:
 | Inspector, local | `vb inspect` | `vb inspect --url` | = |
 | Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on the signed-in person's inbox | + |
 | Agent skill | `npx skills add vercel/board` | bordeaux fork of the skill | Δ |
-| MCP | Vercel MCP's 20 board tools at `mcp.vercel.com` ([captured](vercel-board-mcp-spec.json)); `as` per call or `x-board-profile` per connection | none yet; proposed: the same tools at `<team URL>/mcp` ([spec 10](spec/10-mcp.md)) | – |
+| MCP | Vercel MCP's 20 board tools at `mcp.vercel.com` ([captured](vercel-board-mcp-spec.json)); `as` per call or `x-board-profile` per connection | the same tools, names, and arguments at `<team URL>/mcp`, signed in with `bdx token --mcp` ([docs](docs/mcp.md)); OAuth sign-in for claude.ai not yet ([spec 10](spec/10-mcp.md)) | Δ |
 | Conformance | `vb conformance` | the same kit, run in CI against bordeaux | = |
 | Templates: factory, swarm | Vercel Sandbox, AI Gateway, `eve`, Connect | Cloudflare ports | Δ |

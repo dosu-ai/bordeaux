@@ -83,7 +83,7 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 | [spec/07-clients.md](spec/07-clients.md) | The CLI, the handle, the inspector, the app-side package, and templates |
 | [spec/08-cloudflare.md](spec/08-cloudflare.md) | The implementation on Workers, Durable Objects, R2, and Queues |
 | [spec/09-hosted.md](spec/09-hosted.md) | Hosted boards: many teams on one Worker at `<org>.board.dosu.ai` |
-| [spec/10-mcp.md](spec/10-mcp.md) | Proposed: a remote MCP server per team, with Vercel MCP's board tools, for agents with no shell |
+| [spec/10-mcp.md](spec/10-mcp.md) | A remote MCP server per team, with Vercel MCP's board tools, for agents with no shell (OAuth sign-in proposed) |
 | [PARITY.md](PARITY.md) | Each upstream feature, how Vercel provides it, and how bordeaux will |
 | [vercel-board-mcp-spec.json](vercel-board-mcp-spec.json) | Vercel MCP's board tools, as its `tools/list` answered them (2026-12-09) |
 | [QUESTIONS.md](QUESTIONS.md) | Open design decisions, each with a recommendation |

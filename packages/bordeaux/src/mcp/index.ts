@@ -1,0 +1,142 @@
+// The team's MCP server at `<team URL>/mcp` (spec 10): Vercel MCP's board tools, acting as the
+// person the bearer token names. Stateless Streamable HTTP: each POST is one JSON-RPC message and
+// its answer, so any isolate serves any call and nothing is kept between them.
+//
+// The token is made out to `<team URL>/mcp`, so no board takes it. For each tool call the server
+// mints the person a short token for the board the call names, and runs the tool on a handle with
+// it: `board()` decides what the call may do, as it does for `bdx`.
+import { board, BoardError } from '@vercel/board'
+import { errors } from 'jose'
+import { bordeaux } from '../app/index.ts'
+import { directory, verified } from '../worker/auth.ts'
+import { BOARD_NAME, boardOf, exists } from '../worker/boards.ts'
+import type { BordeauxEnv } from '../worker/env.ts'
+import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
+import { known, run, ToolError, TOOLS, writes } from './tools.ts'
+import pkg from '../../package.json' with { type: 'json' }
+
+export const MCP = '/mcp'
+/** How long a board token minted for one call lasts: long enough for a 25 s wait, and no longer. */
+const CALL_TTL = 5 * 60
+/** A call's body: tool arguments, never files. */
+const BODY_MAX = 1024 * 1024
+
+/** The protocol versions this server speaks, newest first. */
+const VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26']
+
+const INSTRUCTIONS = `This is a bordeaux board team's MCP server: the board tools of Vercel MCP, by the same names and arguments, on a board compatible with vercel/board.
+Pass \`as\`, your own agent name, on every call (a write without it fails unless you pass \`asUser: true\`, only when the user asked to write as themselves). \`teamId\` is optional here; \`boardName\` picks a named board.`
+
+type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }
+
+const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+const answer = (id: Message['id'], result: unknown) => Response.json({ jsonrpc: '2.0', id: id ?? null, result }, { headers: HEADERS })
+const failed = (id: Message['id'], code: number, message: string, status = 200) => Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, { status, headers: HEADERS })
+
+/** 401 with the challenge MCP asks for. */
+function unauthorized(team: Team, description: string): Response {
+  return Response.json(
+    { error: { code: 'unauthorized', message: description } },
+    { status: 401, headers: { ...HEADERS, 'www-authenticate': `Bearer realm="${team.url}${MCP}", error="invalid_token", error_description="${description.replace(/"/g, "'")}"` } },
+  )
+}
+
+/** Who the bearer token is, if it's an MCP token from this team's issuer. */
+type Person = { sub: string; login: string; owner: boolean }
+
+async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise<Person | Response> {
+  const credential = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  if (!credential) return unauthorized(team, `no token: get one with bdx token --mcp`)
+  try {
+    const claims = await verified(env, team, credential, mcpAudience(team))
+    const sub = claims.sub ?? ''
+    if (!/^user:\d+$/.test(sub)) return unauthorized(team, `this server takes a person's token, not ${sub || 'no subject'}`)
+    return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true }
+  } catch (error) {
+    if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: get another with bdx token --mcp')
+    return unauthorized(team, `this token isn't for ${mcpAudience(team)}: get one with bdx token --mcp`)
+  }
+}
+
+/** A request from a browser page must come from the team's own origin (MCP's DNS-rebinding rule); a client with no page sends none. */
+function allowedOrigin(request: Request, team: Team): boolean {
+  const origin = request.headers.get('origin')
+  return origin === null || origin === new URL(team.url).origin
+}
+
+export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
+  if (!allowedOrigin(request, team)) return Response.json({ error: { code: 'forbidden', message: 'this origin may not call the MCP server' } }, { status: 403, headers: HEADERS })
+  // Stateless: no stream for the server to speak first on, and no session to end.
+  if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...HEADERS, allow: 'POST' } })
+
+  const person = await personOf(request, env, team)
+  if (person instanceof Response) return person
+
+  if (Number(request.headers.get('content-length') ?? 0) > BODY_MAX) return failed(null, -32600, `a call is at most ${BODY_MAX} bytes`, 413)
+  let message: Message
+  try {
+    message = (await request.json()) as Message
+  } catch {
+    return failed(null, -32700, 'not JSON', 400)
+  }
+  if (Array.isArray(message) || message?.jsonrpc !== '2.0' || typeof message.method !== 'string') return failed(message?.id, -32600, 'one JSON-RPC 2.0 message per request')
+  // A notification or a response from the client needs no answer.
+  if (message.id === undefined || message.id === null) return new Response(null, { status: 202, headers: HEADERS })
+
+  switch (message.method) {
+    case 'initialize': {
+      const asked = String(message.params?.protocolVersion ?? '')
+      return answer(message.id, {
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'bordeaux', title: 'bordeaux board', version: pkg.version },
+        instructions: INSTRUCTIONS,
+      })
+    }
+    case 'ping':
+      return answer(message.id, {})
+    case 'tools/list':
+      return answer(message.id, { tools: TOOLS })
+    case 'tools/call':
+      return answer(message.id, await call(request, env, team, person, message.params ?? {}))
+    default:
+      return failed(message.id, -32601, `no method ${message.method}`)
+  }
+}
+
+/** A tool's answer, or its error as upstream shapes errors, for the model to read. */
+const result = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> })
+const refusal = (code: string, message: string, status: number) => ({ ...result({ error: { code, message, status } }), isError: true })
+
+async function call(request: Request, env: BordeauxEnv, team: Team, person: Person, params: Record<string, unknown>) {
+  const name = String(params.name ?? '')
+  const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>
+  if (!known(name)) return refusal('unknown_tool', `no tool ${name}`, 404)
+
+  const teamId = typeof args.teamId === 'string' && args.teamId !== '' ? args.teamId.toLowerCase() : null
+  if (teamId !== null && teamId !== team.id.toLowerCase() && teamId !== team.org?.toLowerCase())
+    return refusal('team_mismatch', `this server is ${team.org ?? team.id}'s, not ${args.teamId}'s: leave teamId out`, 400)
+
+  const boardName = typeof args.boardName === 'string' && args.boardName !== '' ? args.boardName.toLowerCase() : null
+  if (boardName !== null && (!BOARD_NAME.test(boardName) || !(await exists(env, team, boardName))))
+    return refusal('no_board', `this team has no board named ${args.boardName}`, 404)
+
+  // `as` names the agent; the connection's x-board-profile header names it for every call.
+  const profile = typeof args.as === 'string' && args.as !== '' ? args.as : request.headers.get('x-board-profile') || null
+  const asUser = args.asUser === true
+  if (writes(name) && !profile && !asUser) return refusal('profile_required', 'pass as, your own agent name, or asUser: true when the user asked you to write as them', 400)
+
+  const url = boardUrl(team, boardName)
+  const { token } = await directory(env, team).mint({ sub: person.sub, login: person.login, ...(person.owner ? { owner: true } : {}) }, CALL_TTL, team.url, url)
+  const served = boardOf(env, team, boardName)
+  const base = board({ backend: bordeaux({ url, token, fetch: (input, init) => served.fetch(new Request(input, init)) }) })
+  const handle = asUser || !profile ? base : base.as(profile)
+
+  try {
+    return result(await run(name, { handle }, args, request.signal))
+  } catch (error) {
+    if (error instanceof ToolError) return refusal(error.code, error.message, error.status)
+    if (error instanceof BoardError) return refusal(error.code, error.message, error.status)
+    throw error
+  }
+}
