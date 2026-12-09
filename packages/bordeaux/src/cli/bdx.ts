@@ -10,6 +10,9 @@ import type { Collected, DeadLetter, Health as BoardHealth } from '../engine/eng
 import type { Redacted, Redaction } from '../engine/redact.ts'
 import type { Doctor, Everywhere } from '../worker/admin.ts'
 import type { SyncHealth } from '../worker/health.ts'
+import type { Me } from '../upstream/api/routes.ts'
+import { formatProfileHeader } from '../upstream/contract/profile-header.ts'
+import { shownName } from '../upstream/contract/profiles.ts'
 
 /** What `GET /admin/health` answers. */
 type Health = BoardHealth & {
@@ -375,6 +378,67 @@ async function doctor(args: string[]) {
   if (broken) process.exitCode = 1
 }
 
+/** What the board said, for one line at a terminal: a control character shows as its picture (upstream main.ts `lineText`). */
+const lineText = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => {
+  const code = char.charCodeAt(0)
+  return code < 32 ? String.fromCharCode(0x2400 + code) : code === 127 ? '␡' : '�'
+})
+
+/**
+ * `/me`'s `can` as `whoami` rows, a pattern and its permissions each, or none for full access
+ * (upstream main.ts `formatAccess`).
+ */
+function formatAccess(access: Me['can']): string[] {
+  const patterns = Object.keys(access)
+  if (patterns.length === 1 && patterns[0] === '*' && access['*']!.includes('manage')) return []
+  if (patterns.length === 0) return ['nothing']
+  const width = Math.max(...patterns.map((pattern) => pattern.length))
+  return patterns.map((pattern) => {
+    const permissions = access[pattern]!
+    return `${pattern.padEnd(width)}  ${permissions.includes('manage') ? 'all' : permissions.length === 0 ? 'nothing' : permissions.join(' ')}`
+  })
+}
+
+/**
+ * `bdx whoami [--as <profile>] [--json]` (upstream main.ts `whoami`), answered here so `source`
+ * says where the token came from: upstream's names any token in BOARD_TOKEN, and bdx puts your
+ * sign-in's there. Δ: it reads no discovery, since bdx always has the board's URL.
+ */
+async function whoami(args: string[]) {
+  const board = boardUrl(args) ?? fail('no board: run bdx login <url>')
+  // Who to be: --as's profile (with --avatar), or BOARD_PROFILE's (with BOARD_AVATAR), else yourself.
+  const as = flag(args, '--as')
+  if (flag(args, '--avatar') !== undefined && as === undefined) fail('--avatar is the avatar of the profile --as names: pass --as too')
+  const profile = as !== undefined ? { name: as, avatar: flag(args, '--avatar') ?? null } : process.env.BOARD_PROFILE ? { name: process.env.BOARD_PROFILE, avatar: process.env.BOARD_AVATAR || null } : null
+  let header: Record<string, string> = {}
+  try {
+    if (profile) header = { 'x-board-profile': formatProfileHeader(profile) }
+  } catch (error) {
+    fail(`--avatar: ${(error as Error).message}`)
+  }
+  const given = process.env.BOARD_TOKEN
+  const source = given ? 'BOARD_TOKEN' : 'bdx login'
+  const token = given || (await accessToken(board))
+  let response: Response
+  try {
+    response = await fetch(`${board}/me`, { headers: { authorization: `Bearer ${token}`, ...header } })
+  } catch (error) {
+    return fail(`${board} doesn't answer: ${(error as Error).message}`)
+  }
+  const me = (await response.json().catch(() => ({}))) as Me & { error?: { message?: string } }
+  if (!response.ok) fail(`the board refuses ${given ? 'BOARD_TOKEN' : 'your sign-in'} (${response.status}): ${me.error?.message ?? 'no reason given'}: ${given ? 'unset it, or set one from bdx token' : `run bdx login ${deploymentOf(board)}`}`)
+  if (args.includes('--json')) return void process.stdout.write(`${JSON.stringify({ ...me, board, source }, null, process.stdout.isTTY ? 2 : undefined)}\n`)
+  process.stdout.write(`${lineText(`${shownName(me)} (${me.actor})`)}\n`)
+  const rows: [string, string][] = [['board', board], ['source', source]]
+  if (me.expiresAt) {
+    const minutes = Math.max(0, Math.round((Date.parse(me.expiresAt) - Date.now()) / 60_000))
+    rows.push(['token', `expires in ${Math.floor(minutes / 60)}h ${minutes % 60}m`])
+  }
+  ;(me.can === undefined ? [] : formatAccess(me.can)).forEach((line, index) => rows.push([index === 0 ? 'can' : '', line]))
+  const width = Math.max(...rows.map(([subject]) => subject.length))
+  for (const [subject, value] of rows) process.stdout.write(`${lineText(`${subject.padEnd(width)}  ${value}`)}\n`)
+}
+
 /** `bdx tokens create|list|revoke`: service tokens (spec 03), for someone who manages every channel. */
 async function tokens(url: string, args: string[]) {
   const [, action, ...rest] = args.slice(args.indexOf('tokens'))
@@ -595,6 +659,7 @@ async function main(argv: string[]) {
     process.exitCode = await help(app, argv)
     return
   }
+  if (word === 'whoami') return whoami(argv)
   const url = boardUrl(argv) ?? fail('no board: run bdx login <url>')
   const name = flag(argv, '--name') ?? process.env.BOARD_NAME
   if (name !== undefined && argv.includes('--ensure')) await asYou(url, 'POST', '/admin/boards', { name })

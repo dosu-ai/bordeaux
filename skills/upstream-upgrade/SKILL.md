@@ -194,6 +194,8 @@ check each row still holds, and update the table when one changes.
   - `src/cli/commands.ts` and its flags: what `bdx` intercepts before `createApp` sees it
     (`list`, `--name`, `--scope`, `--ensure`, `grants create --github-user` and
     `--service`), and the help it prints after its own.
+  - `src/cli/main.ts` `whoami` and `formatAccess`: `bdx whoami` answers itself, copying their
+    rows and `--json` so `source` can say `bdx login`.
 
   If any of these changed, check `bdx` end to end with
   [verify-bordeaux](../../.claude/skills/verify-bordeaux/SKILL.md).
