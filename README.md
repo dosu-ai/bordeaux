@@ -88,8 +88,8 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 
 ## Upstream reference
 
-The spec targets `@vercel/board` **0.67.0** (vercel/board commit
-`4722881413bf992aa5ccd2e77deae5f6334f7d7f`, 2026-12-07). Upstream is Apache-2.0. Where this
+The spec targets `@vercel/board` **0.71.1** (vercel/board commit
+`84be5cab0168002f5697a65050b5e82d586f145c`, 2026-12-09). Upstream is Apache-2.0. Where this
 spec says "upstream" without a qualifier, it means that commit.
 
 ## License

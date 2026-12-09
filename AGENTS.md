@@ -43,7 +43,7 @@ same test failing alone is not.
 ## upstream
 
 bordeaux cannot contribute to vercel/board, and never edits upstream's files. The pin is
-`@vercel/board` 0.67.0 at `4722881` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
+`@vercel/board` 0.71.1 at `84be5ca` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
 [skills/upstream-upgrade](./skills/upstream-upgrade/SKILL.md).
 [spec/00](./spec/00-overview.md#working-around-upstream) ranks the ways around it; prefer
 the earliest that works:

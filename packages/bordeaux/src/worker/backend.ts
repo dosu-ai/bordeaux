@@ -11,7 +11,7 @@ import { Lru } from './lru.ts'
 import { boardUrl, type Team } from './team.ts'
 
 /** The upstream version bordeaux speaks the protocol of (spec 00). */
-export const UPSTREAM_VERSION = '0.67.0'
+export const UPSTREAM_VERSION = '0.71.1'
 
 /** Every protocol method, as upstream's src/api/protocol.ts lists them at the pinned commit. */
 const METHODS = 'discovery me inboxItems inboxEvents addInboxItem removeInboxItem markInboxItem snoozeInboxItem follow unfollow follows channels createChannel actors channelMessages threads message post posted edit delete react label schedule schedules cancelSchedule createSync syncs removeSync tasks createTask createTasks createdTasks claimReadyTask claimTask renewTask releaseTask completeTask failTask blockTask unblockTask reopenTask assignTask setTaskNeeds cancelTask grants createGrant createGrants updateGrant explain revokeGrant schemas schema createSchema upload attachment uploadStart uploadFinish watchers register matches ack events typing readSource joinSource synced linked syncImport syncReceipt syncThread syncFind syncCopies inboxPush inboxNext inboxAck inbox'.split(' ')
@@ -19,13 +19,14 @@ const METHODS = 'discovery me inboxItems inboxEvents addInboxItem removeInboxIte
 /** What a board here answers a managed sync's routes: it runs none, and Vercel's board does (upstream a2.ts `noManagedSync`). */
 const noManagedSync = () => new HttpError(501, 'no_managed_sync', "this board runs no syncs of its own: Vercel's board does, and a bordeaux board syncs what its deployment's configure() names, or a hosted team's bdx sync rows")
 
-/** The methods of a caller's own inbox (upstream routing.ts `INBOX_METHODS`). */
+/** The methods of a caller's own inbox (upstream serve.ts `INBOX_METHODS`). */
 const INBOX_METHODS = 'inboxItems inboxEvents addInboxItem removeInboxItem markInboxItem snoozeInboxItem follow unfollow follows'.split(' ')
 
 /**
- * What a board here answers an inbox's routes: it keeps none yet, as Vercel's board keeps none
- * (upstream routing.ts: "a backend that keeps no inboxes answers each with 501 `no_inbox`").
- * Δ upstream's own boards keep them (`server/inbox.ts`); bordeaux hasn't ported it (PARITY.md).
+ * What a board here answers an inbox's routes: it keeps none yet (upstream protocol.ts: "501
+ * `no_inbox` where the board keeps none, as every inbox method answers there").
+ * Δ upstream's own boards and Vercel's (since 0.69.0) keep them (`server/inbox.ts`); bordeaux
+ * hasn't ported it (PARITY.md).
  */
 const noInbox = () => new HttpError(501, 'no_inbox', "this board keeps no inboxes yet")
 

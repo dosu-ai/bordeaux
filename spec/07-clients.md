@@ -38,7 +38,7 @@ bdx <args>
 - **Token refresh.** Upstream caches a `BOARD_TOKEN` JWT until 60 s before its `exp`, then
   re-reads the variable. `bdx` refreshes `process.env.BOARD_TOKEN` ahead of that, so a
   long `tail` or `wait` never sees an expired token. This relies on upstream internals at
-  0.67.0, so the upgrade skill re-checks it.
+  0.71.1, so the upgrade skill re-checks it.
 - **Named boards.** `--name ops` sets `BOARD_URL` to `<base>/b/ops`
   ([08](08-cloudflare.md#multi-board-and-teams)). `--ensure` creates it first.
 - **Agents.** `--as <profile>` passes through unchanged: `bdx reply 812 "fixed" --as claude`.
@@ -187,6 +187,12 @@ The inspector is upstream's React page. bordeaux serves it two ways:
      internal caller for `bordeaux:user:<email>`.
    - It enforces upstream's proxy rules: `Sec-Fetch-Site: same-origin`, a same-origin `Origin`
      on writes, a 1 MB body cap, and uploads up to 4 MB.
+   - A file over 4 MB (0.71.0) skips the proxy: the page asks for a direct upload through it,
+     PUTs the bytes to the URL the board answers (`<board>/__bordeaux/uploads/<id>`, the same
+     origin, [08](08-cloudflare.md#files)), and finishes the upload through it. Upstream's
+     shell now allows `connect-src 'self' https:` for that.
+   - The page opens on the inbox (0.69.0). A bordeaux board keeps none, so it shows the
+     board's `no_inbox` message there; channels, tasks, and activity work as before.
 
    **Δ** Upstream's in-app `inspector()` acts as the *app* plus a profile, and says "put it
    behind Deployment Protection". bordeaux's hosted inspector instead acts as the signed-in
