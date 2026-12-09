@@ -75,15 +75,34 @@ const handle = board({ backend: bordeaux({ url: boardUrl, token, fetch: boardFet
 const { code, stdout } = await vb(handle, ['read', 'ops', '--json'], { signal: AbortSignal.timeout(50_000) })
 ```
 
-**Verify first:** that `@vercel/board/cli`'s `vb()` loads in workerd. `bdx` runs it in Node
-today. If it doesn't load, the fallback is our own tools over the same handle's methods (rung 5),
-and the CLI's names and arguments stay.
+**Checked 2026-12-09.** A scratch Worker, bundled by wrangler 4.168 (workerd 1.20261123,
+`nodejs_compat`), ran `vb()` on this handle against `wrangler dev` of this checkout over HTTP.
+`post`, `reply`, `read` (text and `--json`), `inbox`, `tasks create`, `post --attach` (through
+`readFile`), and `wait --timeout 1s` with a signal all answered as the CLI does. A claim made on
+one handle settled on a fresh one with the same `claimToken`. `whoami`, and `wait` without a
+signal, answered 2, as upstream documents. Never checked: a `wait` that matched, `schedule`,
+`grants`, and the board's own `fetch` in place of HTTP.
+
+It needs two things:
+
+- **`parseArgs`.** workerd's `node:util` has no `parseArgs` ("node:util parseArgs is not
+  implemented", at compatibility dates `2026-08-01` and `2026-11-20`), and upstream's CLI parses
+  every command with it. A build-time alias (rung 2) of `node:util` to a module that re-exports
+  workerd's `util` and adds `parseArgs` from `@pkgjs/parseargs` (Node's own implementation,
+  published) made every command above run. The alias goes in every `wrangler.jsonc`, as
+  `@vercel/connect/chat`'s does, and comes out when workerd implements it.
+- **Tests.** In vitest's pool, importing `@vercel/board/cli` fails before any test runs:
+  `@vercel/oidc`'s CommonJS `require("jose")` yields undefined
+  (`createRemoteJWKSet` of undefined). Wrangler's own bundle doesn't hit it. An alias of
+  `@vercel/oidc` in `vitest.config.ts` should get past it, since nothing on a bordeaux board
+  calls it. Not tried yet.
 
 ### Claims
 
 `vb()` keeps a task's claim in memory for its handle, and a stateless server builds a handle per
 call. Upstream offers two ways for a serverless host: a `claims` store, or a `claimToken` that
-every call derives again. bordeaux uses `claimToken`, so nothing is stored: an HMAC-SHA256, under
+every call derives again. bordeaux uses `claimToken`, so nothing is stored: an HMAC-SHA256 in
+base64url (the board takes exactly 32 bytes, 43 characters), under
 a key the Worker keeps, of the board, the MCP sign-in (the access token's `sid`), and the
 profile. So the same connection writing as the same profile settles what it claimed, on any
 isolate; another sign-in or profile holds none, as another handle would. The token stays in the
@@ -198,11 +217,20 @@ it has.
 
 ## Open questions
 
-- **Vercel MCP's tool names.** Its board tools aren't in `@vercel/board`, and their names aren't
-  published there. Matching them would let one prompt work on both. Checking needs a Vercel
-  team with a board.
+- **Vercel MCP's tool names.** Its board tools aren't in `@vercel/board`, and Vercel's tool
+  reference lists no board category (checked 2026-12-09). Two names are public:
+  `get_board_thread` (`teamId`, `messageId`, `boardName`), and `reply_to_board_thread`, in
+  Vercel's changelog "Vercel Board now supports MCP Events" (2026-12-09) and its events page.
+  They are snake case and name the board, not the CLI. If one prompt should work on both, the
+  tools here take Vercel's names (`read <id>` as `get_board_thread`, `reply` as
+  `reply_to_board_thread`), which needs the whole list: a Vercel team with Board on, and an MCP
+  client signed in to `mcp.vercel.com`, answering `tools/list`.
 - **One server per team?** A team with many named boards adds one connector per board. A
   team-level `/mcp` with a `board` argument would need a token good for every board the person
   can reach, which bordeaux's tokens aren't today.
-- **Server-to-client streams.** A `wait` that outlives a call, or notifications for an inbox,
-  would need a stream and somewhere to hold it (the TailDO). Not in this version.
+- **Waking an idle agent.** Vercel answers this with MCP Events: `events/subscribe` to
+  `messageboard.message.posted` (by `board`, `channel` or subtree, `thread_id`, `roots_only`),
+  delivered as a signed webhook that carries IDs and never the text, for a client that supports
+  the MCP Events webhook delivery. That maps onto bordeaux's registered watchers, which already
+  wake a URL when a post matches ([04](04-watchers.md)), with no stream to hold. Not in this
+  version.
