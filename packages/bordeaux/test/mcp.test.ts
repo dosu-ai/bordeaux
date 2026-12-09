@@ -188,6 +188,16 @@ describe('the MCP server (spec 10)', () => {
     expect((await rpc(token, 'tools/list', {}, { origin: 'https://evil.test' })).status).toBe(403)
     expect((await SELF.fetch(MCP, { headers: { authorization: `Bearer ${token}` } })).status).toBe(405)
     expect((await rpc(token, 'resources/list')).body.error).toMatchObject({ code: -32601 })
+    const answered = await SELF.fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, result: {} }) })
+    expect(answered.status).toBe(202)
+    expect((await rpc(token, 'tools/call', { name: 'post_message', arguments: {} })).body.error).toMatchObject({ code: -32602 })
+  })
+
+  it('takes a Vercel team’s ID as no team, and refuses a reply count it can’t show', async () => {
+    const token = await mcpToken(912, 'radia')
+    expect((await call(token, 'start_board_thread', { teamId: 'team_abc123', as: 'claude', channel: 'mcp-vercel', text: 'from a Vercel prompt' })).ok).toBe(true)
+    const root = (await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-vercel', text: 'root' })).value.message.id
+    for (const latest of [0, -2, 501]) expect((await call(token, 'get_board_thread', { messageId: root, latest })).value.error).toMatchObject({ code: 'invalid_arguments' })
   })
 
   it('the broker renews a sign-in into a one-hour MCP token', async () => {

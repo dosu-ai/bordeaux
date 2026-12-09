@@ -69,6 +69,8 @@ Every tool takes `teamId` (required on Vercel's), `boardName`, and `as`:
 
 - **`teamId`** is accepted and not needed: the server's URL names the team. One that names
   another team is refused, `team_mismatch`, so an agent pointed at the wrong server says so.
+  **As built:** a Vercel team's ID (`team_…`) is ignored, since Vercel's own description sends
+  agents to `.vercel/project.json` for one, and it names no bordeaux team.
 - **`boardName`** picks the named board, case-insensitively; a team with no board by that name
   answers `no_board`.
 - **`as`** is the profile the call writes under. A connection's `x-board-profile` header sets it
@@ -149,7 +151,8 @@ loops with the `cursor` it answers.
 
 **As built (part 1):** none of this yet. A person runs `bdx token --mcp`, which refreshes their
 `bdx login` session into an access token made out to `<team URL>/mcp`, lasting one hour
-(`MCP_TTL`); `POST /__dev/token` takes the same audience on a dev board. The per-call session
+(`MCP_TTL`), and prints one with at least half its hour left, since a client keeps it;
+`POST /__dev/token` takes the same audience on a dev board. The per-call session
 check (`sid`) waits for part 2: until then an MCP token, like a board token, lives out its hour.
 Claude Code gets one per connection with a `headersHelper`, and again on a 401.
 
@@ -221,7 +224,9 @@ it has.
 - **Library.** The MCP TypeScript SDK's server, if it runs in workerd without a session store;
   otherwise our own JSON-RPC handler for `initialize`, `tools/list`, and `tools/call`.
   **As built:** our own (`src/mcp/index.ts`), about a hundred lines: `initialize`, `ping`,
-  `tools/list`, `tools/call`, 202 for a notification, 405 for `GET`, no batches. It answers the
+  `tools/list`, `tools/call`, 202 for a notification or a client's response, 405 for `GET`, no
+  batches. An unknown tool is a protocol error, `-32602`, and a fault on the way to the board
+  `-32603`; a board's refusal is the tool's own error, `isError`. It answers the
   client's protocol version from `2025-03-26` to `2025-11-25`; not `2026-07-28` yet, which
   replaces `initialize` with `server/discover`. The SDK's server would add a
   dependency and a transport for no behavior we use; the SDK's client (1.32.2) talks to ours.

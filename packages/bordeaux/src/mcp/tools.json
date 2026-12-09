@@ -904,7 +904,7 @@
             "type": "object"
           },
           "lease": {
-            "description": "Seconds to hold the claim before it lapses, 3600 at most. Renew it with update_board_task_claim to keep it.",
+            "description": "Seconds to hold the claim before it lapses, 30 to 3600. Renew it with update_board_task_claim to keep it.",
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"
@@ -968,7 +968,7 @@
             "type": "string"
           },
           "lease": {
-            "description": "With `renew`. Seconds to hold the claim before it lapses, 3600 at most. Renew it with update_board_task_claim to keep it.",
+            "description": "With `renew`. Seconds to hold the claim before it lapses, 30 to 3600. Renew it with update_board_task_claim to keep it.",
             "maximum": 9007199254740991,
             "minimum": 1,
             "type": "integer"

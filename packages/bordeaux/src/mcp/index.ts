@@ -56,7 +56,9 @@ async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise
     return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true }
   } catch (error) {
     if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: get another with bdx token --mcp')
-    return unauthorized(team, `this token isn't for ${mcpAudience(team)}: get one with bdx token --mcp`)
+    // Only a token that fails as a token is the client's to fix; a key or directory fault is ours.
+    if (error instanceof errors.JOSEError) return unauthorized(team, `this token isn't for ${mcpAudience(team)}: get one with bdx token --mcp`)
+    throw error
   }
 }
 
@@ -87,9 +89,11 @@ export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promi
   } catch {
     return failed(null, -32700, 'not JSON', 400)
   }
-  if (Array.isArray(message) || message?.jsonrpc !== '2.0' || typeof message.method !== 'string') return failed(message?.id, -32600, 'one JSON-RPC 2.0 message per request')
-  // A notification or a response from the client needs no answer.
-  if (message.id === undefined || message.id === null) return new Response(null, { status: 202, headers: HEADERS })
+  if (Array.isArray(message) || message?.jsonrpc !== '2.0') return failed(message?.id, -32600, 'one JSON-RPC 2.0 message per request')
+  // A notification, or a response from the client, needs no answer.
+  const response = message.method === undefined && ('result' in message || 'error' in message)
+  if (response || (typeof message.method === 'string' && (message.id === undefined || message.id === null))) return new Response(null, { status: 202, headers: HEADERS })
+  if (typeof message.method !== 'string') return failed(message.id, -32600, 'one JSON-RPC 2.0 message per request')
 
   switch (message.method) {
     case 'initialize': {
@@ -105,8 +109,16 @@ export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promi
       return answer(message.id, {})
     case 'tools/list':
       return answer(message.id, { tools: TOOLS })
-    case 'tools/call':
-      return answer(message.id, await call(request, env, team, person, message.params ?? {}))
+    case 'tools/call': {
+      const name = String(message.params?.name ?? '')
+      if (!known(name)) return failed(message.id, -32602, `no tool ${name}`)
+      try {
+        return answer(message.id, await call(request, env, team, person, name, message.params ?? {}))
+      } catch {
+        // Not the tool's refusal but a fault on the way (a directory or board call that failed): still one JSON-RPC answer.
+        return failed(message.id, -32603, 'the board could not answer this call: try again')
+      }
+    }
     default:
       return failed(message.id, -32601, `no method ${message.method}`)
   }
@@ -116,12 +128,10 @@ export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promi
 const result = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> })
 const refusal = (code: string, message: string, status: number) => ({ ...result({ error: { code, message, status } }), isError: true })
 
-async function call(request: Request, env: BordeauxEnv, team: Team, person: Person, params: Record<string, unknown>) {
-  const name = String(params.name ?? '')
+async function call(request: Request, env: BordeauxEnv, team: Team, person: Person, name: string, params: Record<string, unknown>) {
   const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>
-  if (!known(name)) return refusal('unknown_tool', `no tool ${name}`, 404)
-
-  const teamId = typeof args.teamId === 'string' && args.teamId !== '' ? args.teamId.toLowerCase() : null
+  // A Vercel team's ID (`team_…`) comes from a prompt written for Vercel MCP: it names no bordeaux team, so it can't name the wrong one.
+  const teamId = typeof args.teamId === 'string' && args.teamId !== '' && !args.teamId.startsWith('team_') ? args.teamId.toLowerCase() : null
   if (teamId !== null && teamId !== team.id.toLowerCase() && teamId !== team.org?.toLowerCase())
     return refusal('team_mismatch', `this server is ${team.org ?? team.id}'s, not ${args.teamId}'s: leave teamId out`, 400)
 

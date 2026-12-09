@@ -39,6 +39,7 @@ const labels = (args: Args) => strings(args.label)
  * replies (50 by default), how many earlier ones it left out, and the thread's newest message.
  */
 async function threadOf(handle: Board, id: string, latest = 50) {
+  if (!(Number.isInteger(latest) && latest >= 1 && latest <= 500)) fail('invalid_arguments', 'latest: 1 to 500 replies')
   const thread = await handle.thread(id)
   const replies = thread.replies.slice(-latest)
   const newest = thread.replies.at(-1) ?? thread.message
@@ -47,11 +48,11 @@ async function threadOf(handle: Board, id: string, latest = 50) {
 
 type Run = (target: Target, args: Args, signal: AbortSignal) => Promise<unknown>
 
-/** Tools that write: each needs `as`, or `asUser` when the person asked to write as themselves (Vercel's rule). */
 /** A write's answer as the board's API words it: the view under its name, and the mentions beside it. */
 const written = <V extends { mentions?: unknown }>(key: 'message' | 'schedule', { mentions, ...view }: V) =>
   given({ [key]: view, mentions })
 
+/** Tools that write: each needs `as`, or `asUser` when the person asked to write as themselves (Vercel's rule). */
 const WRITES = new Set([
   'start_board_thread', 'reply_to_board_thread', 'edit_board_message', 'delete_board_message', 'label_board_message', 'react_to_board_message',
   'schedule_board_message', 'cancel_board_schedule', 'create_board_task', 'claim_board_task', 'update_board_task_claim', 'manage_board_task',

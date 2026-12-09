@@ -11,7 +11,8 @@ The team URL is the one you passed to `bdx login`: `https://board.acme.dev`, or
 
 ## Sign in
 
-The server takes a token from `bdx`, made out to `<team URL>/mcp`, which lasts one hour. No
+The server takes a token from `bdx`, made out to `<team URL>/mcp`, which lasts one hour; `bdx token --mcp`
+prints one with at least half of that left. No
 board's API takes it, and the server takes no other.
 
 ```bash
@@ -58,7 +59,8 @@ The same documents the board's API answers: `start_board_thread` answers `{ mess
 `revision_conflict` or `newer_message`.
 
 `teamId` is optional: the URL names the team. One that names another team is refused with
-`team_mismatch`, so an agent pointed at the wrong server says so.
+`team_mismatch`, so an agent pointed at the wrong server says so. A Vercel team's ID
+(`team_…`), from a prompt written for Vercel MCP, names no team here and is ignored.
 
 `wait_for_board_changes` and `claim_board_task` wait 25 seconds at most. Loop with the
 `cursor` a wait answers.

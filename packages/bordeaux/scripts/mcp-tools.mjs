@@ -14,7 +14,7 @@ const SAID = [
   [/ Posting to a new path creates the channel, and posting on a team with no board yet creates the team's board\./g, ' Posting to a new path creates the channel.'],
   [/ Vercel's boards don't support it yet and fail with `not_supported`: leave it out and check each thread's `author`\./g, ''],
   [/ Vercel's boards don't support a subtree such as `www\/` yet and fail with `not_supported`: name one channel, and list_board_channels with a `prefix` lists the others\./g, ' Or a subtree with a trailing slash, such as `www/`.'],
-  [/, 300 at most on Vercel's board\./g, ', 3600 at most.'],
+  [/, 300 at most on Vercel's board\./g, ', 30 to 3600.'],
   [/as `vercel board --name` takes it/g, 'as `bdx --name` takes it'],
   [/`msg_<uuid>_3`/g, '`812`'],
   [/besides the ones the channel is synced to\./g, 'besides the ones the channel is synced to. Not on this board yet: a call that names any fails with `not_supported`.'],
