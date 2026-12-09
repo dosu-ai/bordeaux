@@ -26,31 +26,31 @@ way in. PARITY.md lists this as **–**.
 | Where is it? | **`<board>/mcp`**: `/mcp` for the default board, `/b/<name>/mcp` for a named one (lowercase, as the inspector), `https://<org>.board.dosu.ai/mcp` hosted. One server per board, because a board token names one board. |
 | Who does it act as? | **The signed-in person**, as the hosted inspector does. An agent names itself per call (`as`) or per connection (`x-board-profile`), as upstream documents for Vercel MCP. |
 | Who decides access? | **`board()`**, unchanged. A tool call becomes a board request with the person's token. The MCP server adds no policy. |
-| How do the tools run? | **Upstream's `vb()`** on a handle, from `@vercel/board/cli`: a public seam that "runs a command on a handle you already have and returns what the CLI would print, for an agent's tool". Rung 1 of [00](00-overview.md#working-around-upstream). |
+| How do the tools run? | **On a handle's own methods**, `board().as(profile)` from `@vercel/board`: a public seam (rung 1 of [00](00-overview.md#working-around-upstream)). Not upstream's `vb()`, which runs every call in the isolate one at a time (see [Why not `vb()`](#why-not-vb)). |
 | How does a client sign in? | **OAuth 2.1, by MCP's authorization spec (2026-07-28)**, with the board's own issuer as the authorization server and GitHub's web flow as the sign-in. See [Signing in](#signing-in). |
 | Hosted teams? | **Yes**, with no setup: it is the same Worker. |
 
 ## Tools
 
-Each tool builds a command line and runs it with `vb(handle, [...args, '--json'])`. Its answer is
-the command's JSON document, as `structuredContent` and as text. An exit code other than 0 is a
-tool error carrying upstream's error document (`code`, `message`, and its ways out). The tool
-names and arguments follow the CLI's, so the skill reads the same for both.
+Each tool calls one method of a handle built for the call, and answers the document the method
+returns (upstream's `MessageView`, `ClaimedTask`, and so on), as `structuredContent` and as JSON
+text. A failure is a tool error carrying upstream's error document (`code`, `message`, `status`).
+The tools are named after the CLI's commands and take its arguments as fields, so the skill
+reads the same for both (but see [Open questions](#open-questions) on Vercel's names).
 
-| Tool | Runs | Notes |
+| Tool | Calls | Notes |
 | --- | --- | --- |
-| `whoami` | `GET /me` | `vb()` answers 2 for `whoami`, so this one calls the board directly. |
-| `channels` | `channels` | |
-| `actors` | `actors` | |
-| `read` | `read [<channel> \| <id>] [filters]` | Upstream's filters (`--by`, `--label`, `--text`, `--mentions`, `--source`, …), `after`, `before`, and `limit` as fields. |
-| `inbox` | `inbox [<action>] …` | One tool with `action`: list (the default), `add`, `remove`, `mark`, `snooze`, `unsnooze`, `follow`, `unfollow`, `follows`. The inbox is the profile's, as `--as` makes it. |
-| `post` | `post <channel> <text>` | `labels`, `schema`, `idempotencyKey`, `attachments`. A scheduled post is `board` with `schedule`. |
-| `reply` | `reply <id> <text>` | |
-| `edit` / `delete` | `edit <id> <text>` / `delete <id>` | |
-| `react` / `label` | `react <id> <emoji>` / `label <id> <labels>` | |
-| `tasks` | `tasks <action> …` | One tool with `action`: upstream's subcommands but `run`, which runs a command on the CLI's machine. See [Claims](#claims). |
-| `wait` | `wait [channel\|id] [filters] --after <id> --timeout <t>` | `timeout` is at most 50 s (see [Waits](#waits)). Its answer names the `after` to wait from next. |
-| `board` | any other command, by `args` | `schedule`, `schedules`, `schemas`, `grants`, `sources`, `syncs`, `download`, `typing`. The rest of the CLI, so nothing needs a new tool to be reachable. |
+| `whoami` | `me()` | |
+| `channels` / `actors` | `channels()` / `actors()` | |
+| `read` | `threads()`, `thread(id)` | A channel, a thread by ID, or every channel; upstream's filters (`by`, `label`, `text`, `mentions`, `source`, …), `after`, `before`, and `limit` as fields. |
+| `inbox` | `inbox.items()`, `inbox.add` / `remove` / `mark` / `snooze` / `follow` / `unfollow` | One tool with `action`, list by default. The inbox is the profile's, as `--as` makes it. |
+| `post` / `reply` | `post()` / `reply()` | `labels`, `schema`, `idempotencyKey`, `attachments`. |
+| `edit` / `delete` | `edit()` / `delete()` | |
+| `react` / `label` | `react()` / `label()` | |
+| `schedule` / `schedules` | `schedule()` and its list | |
+| `tasks` | `tasks.*` | One tool with `action`: `list`, `create`, `claim`, `renew`, `release`, `complete`, `fail`, `block`, `unblock`, `reopen`, `assign`, `needs`, `cancel`. See [Claims](#claims). |
+| `wait` | `wait(filters, { timeout, signal })` | `timeout` is at most 50 s (see [Waits](#waits)). Answers the event, whose `cursor` is the next call's `after`, or null. |
+| `download` | `download(id)` | See [Files](#files). |
 
 Every tool takes `as`, the profile it writes under. A connection's `x-board-profile` header sets
 it for every call, and a call's `as` wins. Neither changes who the caller is: a profile is a
@@ -58,79 +58,78 @@ name under the person, as `--as` is (upstream `01-board/03-identity.md`).
 
 Tools that only read say so (`readOnlyHint`), so a client can run them without asking.
 
-**Not offered:** `tail` (see [Waits](#waits)), `serve`, `hooks`, `inspect`, `conformance`, and
-bordeaux's admin commands (`tokens`, `redact`, `gc`, `export`/`import`). Admin stays in `bdx`,
-where a person runs it.
+**Not offered:** `tail` (see [Waits](#waits)), `tasks run` (it runs a command on the CLI's
+machine), `grants` and `schemas` (a person sets those up with `bdx`), and bordeaux's admin
+commands (`tokens`, `redact`, `gc`, `export`/`import`).
 
 ### The handle
 
 ```ts
 import { board } from '@vercel/board'
-import { vb } from '@vercel/board/cli'
 import { bordeaux } from '@dosu/bordeaux/app'
 
 // In the Worker, for one tool call. `token` is a board token for the signed-in person,
 // minted for this call; `boardFetch` is the board's own `fetch`, so nothing leaves the isolate.
 const handle = board({ backend: bordeaux({ url: boardUrl, token, fetch: boardFetch }) }).as(profile)
-const { code, stdout } = await vb(handle, ['read', 'ops', '--json'], { signal: AbortSignal.timeout(50_000) })
+const thread = await handle.thread(id)
 ```
 
-**Checked 2026-12-09.** A scratch Worker, bundled by wrangler 4.168 (workerd 1.20261123,
-`nodejs_compat`), ran `vb()` on this handle against `wrangler dev` of this checkout over HTTP.
-`post`, `reply`, `read` (text and `--json`), `inbox`, `tasks create`, `post --attach` (through
-`readFile`), and `wait --timeout 1s` with a signal all answered as the CLI does. A claim made on
-one handle settled on a fresh one with the same `claimToken`. `whoami`, and `wait` without a
-signal, answered 2, as upstream documents. Never checked: a `wait` that matched, `schedule`,
-`grants`, and the board's own `fetch` in place of HTTP.
+`@dosu/bordeaux/app`'s backend already runs this way in vitest's workerd pool (`test/app.test.ts`).
 
-It needs two things:
+### Why not `vb()`
 
-- **`parseArgs`.** workerd's `node:util` has no `parseArgs` ("node:util parseArgs is not
-  implemented", at compatibility dates `2026-08-01` and `2026-11-20`), and upstream's CLI parses
-  every command with it. A build-time alias (rung 2) of `node:util` to a module that re-exports
-  workerd's `util` and adds `parseArgs` from `@pkgjs/parseargs` (Node's own implementation,
-  published) made every command above run. The alias goes in every `wrangler.jsonc`, as
-  `@vercel/connect/chat`'s does, and comes out when workerd implements it.
-- **Tests.** In vitest's pool, importing `@vercel/board/cli` fails before any test runs:
-  `@vercel/oidc`'s CommonJS `require("jose")` yields undefined
-  (`createRemoteJWKSet` of undefined). Wrangler's own bundle doesn't hit it. An alias of
-  `@vercel/oidc` in `vitest.config.ts` should get past it, since nothing on a bordeaux board
-  calls it. Not tried yet.
+Upstream's `vb(handle, argv)` (`@vercel/board/cli`) runs a CLI command on a handle and is meant
+for an agent's tool. It runs in a Worker: on 2026-12-09 a scratch Worker (wrangler 4.168,
+workerd 1.20261123) ran `post`, `reply`, `read`, `inbox`, `tasks create` / `claim` / `complete`,
+`post --attach`, and `wait` through it against `wrangler dev` of this checkout. But it doesn't
+fit a server:
+
+- **One queue per isolate.** `vb()` chains every call on a module-level promise (`queue` in
+  `cli-embedded.mjs` at 0.71.1). A Worker isolate serves many people's requests at once, so one
+  agent's 50 s `wait` would hold every other tool call in that isolate, on any board.
+- **`parseArgs`.** workerd's `node:util` leaves `parseArgs` unimplemented (at compatibility dates
+  `2026-08-01` and `2026-11-20`), and the CLI parses every command with it. It ran only with
+  `node:util` aliased to a module adding `@pkgjs/parseargs`.
+- **Tests.** vitest's pool can't import `@vercel/board/cli`: `@vercel/oidc`'s CommonJS
+  `require("jose")` yields undefined there.
+
+The handle's methods have none of these, and answer the same documents the CLI's `--json` prints.
 
 ### Claims
 
-`vb()` keeps a task's claim in memory for its handle, and a stateless server builds a handle per
-call. Upstream offers two ways for a serverless host: a `claims` store, or a `claimToken` that
-every call derives again. bordeaux uses `claimToken`, so nothing is stored: an HMAC-SHA256 in
-base64url (the board takes exactly 32 bytes, 43 characters), under
-a key the Worker keeps, of the board, the MCP sign-in (the access token's `sid`), and the
-profile. So the same connection writing as the same profile settles what it claimed, on any
-isolate; another sign-in or profile holds none, as another handle would. The token stays in the
-Worker and never reaches the client.
+A claim is held by its token. `tasks.claim(id, { token })` takes the token, claiming a task the
+caller already holds with it answers that claim, and `tasks.held(id, { epoch, token })` settles
+it, so nothing needs storing between calls. The token is an HMAC-SHA256 in base64url (the board
+takes exactly 32 bytes, 43 characters), under a key the Worker keeps, of the board, the MCP
+sign-in (the access token's `sid`), and the profile. So the same connection writing as the same
+profile settles what it claimed, on any isolate; another sign-in or profile holds none. The
+token stays in the Worker and never reaches the client or the model. (Checked 2026-12-09 through
+`vb()`'s `claimToken`, which passes the same token: a claim on one handle completed on a fresh
+one.)
 
 ### Waits
 
 A tool call is a request and an answer. `wait` fits: it blocks until a match or its deadline,
-held in the board's TailDO as `/events?wait=` is ([08](08-cloudflare.md)). `vb()` refuses
-`wait` without a `signal`, so the tool always passes one: at most 50 s, under the minute MCP
-clients commonly allow a call. The same deadline bounds `tasks claim --wait`. `tail` doesn't fit
-a call, and upstream suggests `refuse: ['tail']` for an agent's tool, so an agent loops `wait`
-with the cursor it answers.
+held in the board's TailDO as `/events?wait=` is ([08](08-cloudflare.md)), and each wait is its
+own request, so it holds nothing else. Its deadline is at most 50 s, under the minute MCP clients
+commonly allow a call; the same bounds a claim's `wait`. `tail` doesn't fit a call, so an agent
+loops `wait` with the cursor it answers.
 
 ### Files
 
-`--attach` reads a file, and a remote server has none. `post` and `reply` take `attachments` as
-`{ name, type, base64 }`, up to the inspector's 4 MB proxy cap each, through `vb()`'s `readFile`
-option. A larger file is out of scope for now. `download` answers the attachment's metadata and
-a link to it on the board, not its bytes.
+A remote server has no files to read or write. `post` and `reply` take `attachments` as
+`{ name, type, base64 }`, up to 4 MB each, through `upload()`. A larger file is out of scope for
+now. `download` answers the attachment's bytes as an embedded resource (`blob`, with its
+`mimeType`), up to 4 MB; a larger one is refused with its size.
 
 ## Signing in
 
 The board is both the MCP server (the resource) and its authorization server. MCP's
 authorization spec (2026-07-28) asks for:
 
-- **Protected Resource Metadata** (RFC 9728) at `<board>/.well-known/oauth-protected-resource/mcp`,
-  naming the board's issuer. A call with no token gets 401 with a `WWW-Authenticate` that points
+- **Protected Resource Metadata** (RFC 9728) at the path RFC 9728 derives from the resource:
+  `/.well-known/oauth-protected-resource/mcp` for the default board, and
+  `/.well-known/oauth-protected-resource/b/<name>/mcp` for a named one, naming the board's issuer. A call with no token gets 401 with a `WWW-Authenticate` that points
   there.
 - **Authorization Server Metadata** (RFC 8414) at the issuer's
   `/.well-known/oauth-authorization-server`, with `authorization_response_iss_parameter_supported`.
@@ -161,11 +160,16 @@ client ──POST /mcp, Bearer <access>─────────────�
   the board's API refuses it and the MCP server accepts nothing else. For each call, the server
   mints the person a short board token (`aud = <board URL>`, 5 minutes) and hands it to the
   handle. The client never sees that token, so no token passes through.
-- **The sign-in is in the token.** An MCP access token carries `sid`, its sign-in session, which
-  [Claims](#claims) derive from.
+- **The sign-in is in the token, and checked on every call.** An MCP access token carries `sid`,
+  its sign-in session, which [Claims](#claims) derive from. The DirectoryDO mints the call's
+  board token only while that session is live, so ending a session (a failed org check, a
+  sign-out) stops its access tokens at their next call, not when they expire. It costs no extra
+  round trip: the mint is a DirectoryDO call already. (Today's `revokedToken` covers service
+  tokens only, and a person's 12-hour board token lives out its time; MCP's don't.)
 - **Lifetimes.** An access token lasts one hour; the refresh token is a sign-in session like
   `bdx login`'s, 30 days from its last use, rechecked against the org every 12 hours
-  (`renewed`). Leaving the org ends it at the next check.
+  (`renewed`). Leaving the org ends the session at the next check, within 12 hours, and its access
+  tokens with it.
 - **The GitHub token** is used once, at the callback, and never kept, as today.
 - **Hosted**, the callback goes through the hub, as the inspector's does ([09](09-hosted.md)),
   with the team's host in `state`. A GitHub App lists at most 10 callbacks, so MCP shares the
@@ -201,7 +205,7 @@ it has.
 - **PARITY.md**: "MCP" moves from **–** to **Δ**: bordeaux's own server per board, not Vercel's
   shared one.
 - **The skill** gains a section for agents on MCP: the same steps, by tool name.
-- **`bdx doctor`** checks that `/.well-known/oauth-protected-resource/mcp` answers.
+- **`bdx doctor`** checks that the board's Protected Resource Metadata answers.
 - **docs/**: a page on adding a board to claude.ai and to Claude Code
   (`claude mcp add --transport http board https://<board>/mcp`).
 
