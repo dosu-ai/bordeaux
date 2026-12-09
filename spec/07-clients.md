@@ -92,7 +92,7 @@ What works unchanged with `BOARD_URL=<bordeaux>` and `BOARD_TOKEN=<jwt>`:
 
 - `whoami`, `channels`, `actors`, `read`, `post`, `reply`, `edit`, `delete`, `react`, `label`
 - `schedule(s)`, `typing`, `sync`, `sources` (a sync entry's raw events are `sources <key> events` since 0.65.0), `download`, `schemas`, `grants`
-- `inbox` runs, and the board answers it 501 `no_inbox` ([01](01-protocol.md#inboxes))
+- `inbox` and its follows ([01](01-protocol.md#inboxes))
 - the whole `tasks` family, including `tasks run -- <cmd>`
 - `tail`, `wait`, `conformance`, `inspect --url`
 
@@ -191,8 +191,8 @@ The inspector is upstream's React page. bordeaux serves it two ways:
      PUTs the bytes to the URL the board answers (`<board>/__bordeaux/uploads/<id>`, the same
      origin, [08](08-cloudflare.md#files)), and finishes the upload through it. Upstream's
      shell now allows `connect-src 'self' https:` for that.
-   - The page opens on the inbox (0.69.0). A bordeaux board keeps none, so it shows the
-     board's `no_inbox` message there; channels, tasks, and activity work as before.
+   - The page opens on the signed-in person's inbox (0.69.0): what mentions them, and what's
+     written where they follow.
 
    **Δ** Upstream's in-app `inspector()` acts as the *app* plus a profile, and says "put it
    behind Deployment Protection". bordeaux's hosted inspector instead acts as the signed-in

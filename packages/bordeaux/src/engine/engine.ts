@@ -23,7 +23,9 @@ import type { BoardReads } from '../upstream/server/reads.ts'
 import { sqlTables } from '../upstream/store/sql.ts'
 import type { MessageFilter, MessageTables, ThreadPosition } from '../upstream/store/types.ts'
 import { createTables, doDb } from './db.ts'
-import { createLogTables, DuplicateEventError, Log, registerSession, type NewEvent } from './log.ts'
+import { createLogTables, DuplicateEventError, Log, registerSession, registerSessions, type NewEvent } from './log.ts'
+import { createInbox } from './inbox.ts'
+import { READER_PREFIXES, readerEvents, readerStore } from './readers.ts'
 import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, type AccessState } from './access.ts'
 import { attachmentNotFound, createFileTables, Files } from './files.ts'
 import { createdBy, emptySchedules, foldSchedules, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
@@ -33,6 +35,7 @@ registerSession(ACCESS_SESSION, accessEvents)
 registerSession(SCHEMAS_SESSION, schemaEvents)
 registerSession(SCHEDULES_SESSION, scheduleEvents)
 registerSession(ADMIN_SESSION, adminEvents)
+for (const prefix of READER_PREFIXES) registerSessions(prefix, readerEvents)
 
 /** A timer the DO's alarm runs: a schedule's send due at `at`, or the end of a task's lease. */
 export type Timer =
@@ -111,6 +114,9 @@ function externalIdentity(author: ExternalAuthor, through: Identity['principal']
 }
 
 const hexOf = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('')
+/** A signal nothing aborts: what an inbox call that doesn't wait is given, since RPC carries no request's. One a call, since a signal belongs to the request it's made in. */
+const still = () => new AbortController().signal
+
 type In<M extends keyof Protocol> = Protocol[M]['input']
 type Out<M extends keyof Protocol> = Protocol[M]['output']
 
@@ -274,6 +280,8 @@ export class BoardEngine {
   private readonly binding: () => BoardBinding | null
   /** Tasks, as upstream's tasks.ts keeps them (src/engine/tasks.ts). */
   private readonly tasks: ReturnType<typeof createTasks>
+  /** Each actor's inbox and follows, as upstream's inbox.ts keeps them (src/engine/inbox.ts). */
+  private readonly inboxes: ReturnType<typeof createInbox>
 
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -316,6 +324,26 @@ export class BoardEngine {
     }
     this.tasks = createTasks({ arm: (name, at, payload) => this.arm(name, at, { kind: 'lease.due', payload }) })
     this.tasks.bind({ writes })
+    this.inboxes = createInbox({ store: readerStore(storage, this.log) })
+    // What any of a caller's tokens may read, and what one may now, are board()'s policy to say.
+    const policy = () => {
+      const binding = this.binding()
+      if (!binding) throw new Error("inboxes need this board's board() bound in this isolate")
+      return binding
+    }
+    this.inboxes.bind({
+      session: this.session as never,
+      reads: {
+        tables: this.tables,
+        ensure: async () => {},
+        message: (id) => this.tables.message(id),
+        // A filter that reads no channel reads nothing (upstream reads.ts `messages`).
+        messages: async (filter, page) => (filter.channels?.length === 0 ? { messages: [], position: await this.tables.position() } : this.tables.messages(filter, page)),
+        reader: (access, messages) => this.reads.reader(access, messages),
+      },
+      accessNow: (principal) => policy().accessNow(principal),
+      actorAccess: (principal) => policy().actorAccess(principal),
+    })
   }
 
   /** A side session's fold, as `bx_state` keeps it, or where it starts. */
@@ -1961,6 +1989,52 @@ export class BoardEngine {
     })
   }
 
+  // --- Inboxes (upstream a2.ts inboxItems … follows, through src/engine/inbox.ts) ---
+
+  inboxItems(caller: Caller, query: In<'inboxItems'>): Promise<Out<'inboxItems'>> {
+    return this.inboxes.items(caller, query, still())
+  }
+
+  /** What changed in the caller's inbox, waited for here: a board about to reload answers at once (spec 08, "Deploys"). */
+  async inboxEvents(caller: Caller, query: In<'inboxEvents'>): Promise<Out<'inboxEvents'>> {
+    if (this.hurried.signal.aborted) return this.inboxes.events(caller, { ...query, wait: 0 }, still())
+    try {
+      return await this.inboxes.events(caller, query, this.hurried.signal)
+    } catch (error) {
+      // Hurried while it took in what was posted: it looks once more, and doesn't wait.
+      if (!this.hurried.signal.aborted) throw error
+      return this.inboxes.events(caller, { ...query, wait: 0 }, still())
+    }
+  }
+
+  addInboxItem(caller: Caller, body: In<'addInboxItem'>): Promise<Out<'addInboxItem'>> {
+    return this.inboxes.add(caller, body, still())
+  }
+
+  removeInboxItem(caller: Caller, body: In<'removeInboxItem'>): Promise<Out<'removeInboxItem'>> {
+    return this.inboxes.remove(caller, body, still())
+  }
+
+  markInboxItem(caller: Caller, body: In<'markInboxItem'>): Promise<Out<'markInboxItem'>> {
+    return this.inboxes.mark(caller, body, still())
+  }
+
+  snoozeInboxItem(caller: Caller, body: In<'snoozeInboxItem'>): Promise<Out<'snoozeInboxItem'>> {
+    return this.inboxes.snooze(caller, body, still())
+  }
+
+  follow(caller: Caller, body: In<'follow'>): Promise<Out<'follow'>> {
+    return this.inboxes.follow(caller, body, still())
+  }
+
+  unfollow(caller: Caller, body: In<'unfollow'>): Promise<Out<'unfollow'>> {
+    return this.inboxes.unfollow(caller, body, still())
+  }
+
+  follows(caller: Caller, query: In<'follows'>): Promise<Out<'follows'>> {
+    return this.inboxes.follows(caller, query, still())
+  }
+
   // --- Registered watchers (upstream a2.ts watchers, register, matches, ack) ---
 
   /** A caller narrowed with x-board-can doesn't run its principal's watchers (upstream `ownWatchers`). */
@@ -2089,7 +2163,7 @@ export class BoardEngine {
    * The board's events after `after`, up to 500, or the first to land within `waitMs`: the one
    * long-poll a TailDO holds here, whatever number of tails it serves.
    */
-  async follow(after: number, waitMs: number): Promise<BoardEvent[]> {
+  async followLog(after: number, waitMs: number): Promise<BoardEvent[]> {
     const deadline = Date.now() + (this.hurried.signal.aborted ? 0 : waitMs)
     for (;;) {
       const events = this.log.history({ gte: after + 1, lte: after + 500 })

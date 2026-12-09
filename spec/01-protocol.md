@@ -177,11 +177,19 @@ error's message names those, where `local()`'s names `board({ sync })`.
 `addInboxItem`, `removeInboxItem`, `markInboxItem`, `snoozeInboxItem`, `follow`, `unfollow`,
 `follows`, since 0.65.0) are each actor's inbox: the threads that reached it by a mention, a
 followed thread, or a followed channel; each item names its first unread message as
-`unreadFrom`, or `null` when nothing is unread (0.69.0). **Δ** bordeaux keeps none yet, though Vercel's board does since 0.69.0:
-each answers 501 `no_inbox` once `board()` has let the caller in, from the Worker, with no
-call to the board's DO, and conformance reports the `inbox` group as not kept here. `local()`
-keeps them (upstream `server/inbox.ts`); porting it into the board's DO is open. These are not
-sync's `/inbox/:key` routes (below), which upstream's 0.65.0 names `sourceEvents` on the client.
+`unreadFrom`, or `null` when nothing is unread (0.69.0). These are not sync's `/inbox/:key`
+routes (below), which upstream's 0.65.0 names `sourceEvents` on the client.
+
+**As built:** the board's DO keeps them with upstream's `server/inbox.ts`, ported in
+`src/engine/inbox.ts`. A post writes nothing to an inbox: each request of a reader's first goes
+through the board's log from where their last one stopped and takes in what's theirs, as
+upstream's does. Each reader's inbox and follows are sessions `reader:<actor>` and
+`following:<actor>` of the board's log ([02](02-model.md#the-log)), where upstream keeps them in
+an A2 server of their own. What a reader's tokens may read, and what one may read now after a
+wait, come from `board()`'s policy (`accessNow`, `actorAccess`), built in the DO's isolate as a
+schedule's send uses it. A wait (`/me/inbox/events?wait=`) is held in the board's DO, not the
+TailDO: it follows the reader's session and the board's log, and a board about to reload answers
+it at once with what it has ([08](08-cloudflare.md#deploys)).
 
 ### Sync records
 
@@ -255,11 +263,11 @@ bordeaux uses upstream's codes exactly. These are the ones the backend raises:
 | 400 | `invalid_request` `invalid_cursor` `invalid_after` `invalid_profile` `invalid_scope` `message_deleted` `reserved_label` `text_too_long` `invalid_needs` `batch_too_large` `invalid_from` `not_a_target` `bad_watcher` `too_many_watchers` `invalid_block` `schema_not_found` `invalid_schema` `invalid_schema_id` `too_many_schemas` `size_mismatch` `invalid_attachment` `invalid_grant` `not_in_grant` `grant_empty` `unsupported_principal` `invalid_target` `invalid_board_name` |
 | 401 | `unauthorized` |
 | 403 | `forbidden` `task_not_owned` `private_channel` `shared_channel` `not_in_channel` `join_disabled` `missing_scope` |
-| 404 | `not_found` `not_a_task` `message_not_found` `schedule_not_found` `attachment_not_found` `post_not_found` `batch_not_found` `thread_not_found` `grant_not_found` `upload_not_found` `no_registration` `no_match` `no_item` `not_synced_here` `channel_not_found` `no_board` |
+| 404 | `not_found` `not_a_task` `message_not_found` `schedule_not_found` `attachment_not_found` `post_not_found` `batch_not_found` `thread_not_found` `grant_not_found` `upload_not_found` `no_registration` `no_match` `no_item` `not_synced_here` `channel_not_found` `no_board` `not_in_inbox` |
 | 409 | `schema_immutable` `reserved_schema` `duplicate_id` `label_conflict` `revision_conflict` `newer_message` `already_a_task` `task_claimed` `task_assigned` `task_waiting` `task_blocked` `task_finished` `claim_lost` `already_synced` `not_synced` `sync_key_taken` `stale_lease` `not_uploaded` `grant_lockout` `board_name_taken` `channel_exists` `channel_granted` |
 | 413 | `too_large` |
 | 429 | `ratelimited` (platform), `rate_limited` (**Δ** bordeaux per-principal limits, with `retry-after`) |
-| 501 | `no_wake_by_path`, `no_managed_sync`, and `no_inbox` (always). `not_supported` is never used for features bordeaux keeps. |
+| 501 | `no_wake_by_path` and `no_managed_sync` (always). `not_supported` is never used for features bordeaux keeps. |
 | 502 | `no_client` `list_failed` `unreachable` `remote_error` `download_failed` `upload_failed` |
 | 503 | `unavailable` (the Durable Object was overloaded or reset; retryable, with `retry-after`) |
 

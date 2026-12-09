@@ -61,6 +61,7 @@ directly.
 | `board_messages`, `board_versions`, `board_terms`, `board_sync_threads`, `board_external_threads`, `board_copies`, `board_external_messages` | upstream's tables from `store/sql.ts` `ddl()`, unchanged |
 | `bx_channels`, `bx_actors` | folded state that upstream keeps as A2 reducers, written in the log's transaction. A post's client ID is `board_messages.event_id`. |
 | `access_state`, `schemas`, `schedules`, `registry` | small folded side states, stored as JSON rows |
+| `bx_state` rows `reader:<actor>`, `following:<actor>` | **As built:** each reader session's fold, with the index it reflects; a read catches it up from the log, so one that's missing is rebuilt |
 | `tasks_needs(need, task)` | **Δ** dependents index |
 | `queue(queue, thread, match_id, attempts, lease_id, lease_until, retry_at, payload)` | watcher, `@sync`, and `@inbox:*` queues |
 | `inbox(key, channel, id, received_at, event, raw)` | raw platform events, with retention |
@@ -154,6 +155,9 @@ measured").
   grant work a moment longer, so they aren't.
 - A reload (see "Deploys") reaches the TailDO too: a newer version's call, or the board it
   follows answering from a newer version, resets it.
+- An inbox's wait (`/me/inbox/events?wait=`) stays on the board's DO: it follows one reader's
+  session and the board's log, as upstream's does, and a reload answers it at once. Each open
+  inspector holds one. Moving them to the TailDO would need each reader's session there too.
 
 **SSE length.** The Worker drives the stream: `board()` loops `events` pages. `streamMaxMs` is
 15 minutes. Clients reconnect with `after` either way. Workers have no wall-clock limit while

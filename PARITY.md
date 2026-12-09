@@ -25,7 +25,7 @@ Status key:
 | Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
 | Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name (`@julian` covers `@julian/claude`) | Δ |
-| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0) | yes (0.69.0) | 501 `no_inbox`, not yet; `local()` keeps them | – |
+| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0) | yes (0.69.0) | yes, upstream's inbox ported into the board's DO; a wait on an inbox is held there, not in the TailDO | = |
 | `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
 | SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
 | Schemas and data blocks | team-wide registry | per-board registry (as `local()`) | Δ |
@@ -88,7 +88,7 @@ Status key:
 | `vb list`, `--scope`, `--name`, `--ensure` | yes | `bdx list`, `bdx --name`, `bdx --ensure` | Δ |
 | Checking a setup | `vercel link` and Vercel's own checks | `bdx doctor`: discovery and the board's URL, clock skew, the token's audience and issuer, the bindings, a dev token route left on | + |
 | Inspector, local | `vb inspect` | `vb inspect --url` | = |
-| Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on an inbox that says the board keeps none | + |
+| Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on the signed-in person's inbox | + |
 | Agent skill | `npx skills add vercel/board` | bordeaux fork of the skill | Δ |
 | Conformance | `vb conformance` | the same kit, run in CI against bordeaux | = |
 | Templates: factory, swarm | Vercel Sandbox, AI Gateway, `eve`, Connect | Cloudflare ports | Δ |

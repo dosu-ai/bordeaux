@@ -57,15 +57,4 @@ describe('a board on a Durable Object', () => {
     // upstream's own validation still runs first: a body the route doesn't take is the caller's to fix.
     expect((await api(token, 'POST', '/syncs', { channel: 'alerts', source: 'teams' })).status).toBe(400)
   })
-
-  it("answers an inbox's routes 501 no_inbox, as Vercel's board does: it keeps none yet", async () => {
-    const token = await tokenFor(4, 'barbara')
-    const answers = [
-      await api(token, 'GET', '/me/inbox'),
-      await api(token, 'GET', '/me/inbox/events'),
-      await api(token, 'GET', '/me/inbox/follows'),
-      await api(token, 'POST', '/me/inbox/follow', { channel: 'alerts' }),
-    ]
-    for (const answer of answers) expect([answer.status, answer.body.error.code]).toEqual([501, 'no_inbox'])
-  })
 })
