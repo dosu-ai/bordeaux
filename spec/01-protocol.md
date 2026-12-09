@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.71.1+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.71.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -177,7 +177,7 @@ error's message names those, where `local()`'s names `board({ sync })`.
 `addInboxItem`, `removeInboxItem`, `markInboxItem`, `snoozeInboxItem`, `follow`, `unfollow`,
 `follows`, since 0.65.0) are each actor's inbox: the threads that reached it by a mention, a
 followed thread, or a followed channel; each item names its first unread message as
-`unreadFrom` (0.69.0). **Δ** bordeaux keeps none yet, though Vercel's board does since 0.69.0:
+`unreadFrom`, or `null` when nothing is unread (0.69.0). **Δ** bordeaux keeps none yet, though Vercel's board does since 0.69.0:
 each answers 501 `no_inbox` once `board()` has let the caller in, from the Worker, with no
 call to the board's DO, and conformance reports the `inbox` group as not kept here. `local()`
 keeps them (upstream `server/inbox.ts`); porting it into the board's DO is open. These are not
