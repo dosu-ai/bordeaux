@@ -238,7 +238,7 @@
             "type": "boolean"
           },
           "sync": {
-            "description": "External threads it also starts in or joins, such as `slack:#incidents` or `github:owner/repo:12`, besides the ones the channel is synced to.",
+            "description": "External threads it also starts in or joins, such as `slack:#incidents` or `github:owner/repo:12`, besides the ones the channel is synced to. Not on this board yet: a call that names any fails with `not_supported`.",
             "items": {
               "type": "string"
             },

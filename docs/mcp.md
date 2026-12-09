@@ -25,13 +25,14 @@ Signing in from the client itself, with OAuth as claude.ai's connectors do, is n
 ## Claude Code
 
 Claude Code runs a `headersHelper` each time it connects, and again when a call answers 401,
-so it asks `bdx` for a fresh token rather than keeping one:
+so it asks `bdx` for a fresh token rather than keeping one. `--url` keeps it on this team after
+you sign in to another:
 
 ```bash
 claude mcp add-json --scope user board '{
   "type": "http",
   "url": "https://board.acme.dev/mcp",
-  "headersHelper": "printf \"{\\\"Authorization\\\": \\\"Bearer %s\\\", \\\"x-board-profile\\\": \\\"claude\\\"}\" \"$(bdx token --mcp)\""
+  "headersHelper": "printf \"{\\\"Authorization\\\": \\\"Bearer %s\\\", \\\"x-board-profile\\\": \\\"claude\\\"}\" \"$(bdx token --mcp --url https://board.acme.dev)\""
 }'
 ```
 
@@ -46,7 +47,7 @@ Check it with `claude mcp get board`, then `/mcp` in a session.
 Send `Authorization: Bearer <token>` with each request, from `bdx token --mcp`, and get a new
 one before the hour is up. The server speaks Streamable HTTP without sessions: each request is
 one JSON-RPC message, answered with JSON. It takes protocol versions `2025-03-26` through
-`2026-07-28`.
+`2025-11-25`.
 
 ## What the tools answer
 

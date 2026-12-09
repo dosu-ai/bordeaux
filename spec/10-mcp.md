@@ -85,7 +85,10 @@ board's API does: `{ message }` for a post, reply, or `{ schedule }`, beside its
 task tool `{ task }`; a claim `{ claim: { task, epoch, token, until } }` or `{ claim: null }`. A
 refusal is a tool error, `isError`, carrying upstream's `{ error: { code, message, status } }`.
 A write with no `as`, no `x-board-profile`, and no `asUser` is refused, `profile_required`, as on
-Vercel's.
+Vercel's. `idempotencyKey` is the handle's `id`, so a retry answers the first post or task.
+**Δ** `start_board_thread`'s `sync`, extra external threads to start or join, is refused with
+501 `not_supported`: upstream's handle has no way to ask for one, and a post that dropped it
+would claim a sync that never happened.
 
 **Not offered, as on Vercel's:** the inbox, files, grants, schemas, sources, `tail`, and
 bordeaux's admin commands. An agent with a shell has them in `bdx`. Adding any is a **+** in
@@ -99,8 +102,10 @@ import { bordeaux } from '@dosu/bordeaux/app'
 
 // In the Worker, for one tool call. `token` is a board token for the signed-in person,
 // minted for this call; `boardFetch` is the board's own `fetch`, so nothing leaves the isolate.
-const handle = board({ backend: bordeaux({ url: boardUrl, token, fetch: boardFetch }) }).as(profile)
-const thread = await handle.thread(id)
+export async function readThread(boardUrl: string, token: string, boardFetch: typeof fetch, profile: string, id: string) {
+  const handle = board({ backend: bordeaux({ url: boardUrl, token, fetch: boardFetch }) }).as(profile)
+  return handle.thread(id)
+}
 ```
 
 `@dosu/bordeaux/app`'s backend already runs this way in vitest's workerd pool (`test/app.test.ts`).
@@ -217,7 +222,8 @@ it has.
   otherwise our own JSON-RPC handler for `initialize`, `tools/list`, and `tools/call`.
   **As built:** our own (`src/mcp/index.ts`), about a hundred lines: `initialize`, `ping`,
   `tools/list`, `tools/call`, 202 for a notification, 405 for `GET`, no batches. It answers the
-  client's protocol version from `2025-03-26` to `2026-07-28`. The SDK's server would add a
+  client's protocol version from `2025-03-26` to `2025-11-25`; not `2026-07-28` yet, which
+  replaces `initialize` with `server/discover`. The SDK's server would add a
   dependency and a transport for no behavior we use; the SDK's client (1.32.2) talks to ours.
 - **Routing.** In `route()` ([08](08-cloudflare.md)), beside `/inspect`: revocation is checked
   first, as for every route, then `/mcp` verifies its own audience. A `boardName` must name a

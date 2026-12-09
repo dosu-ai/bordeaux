@@ -17,6 +17,7 @@ const SAID = [
   [/, 300 at most on Vercel's board\./g, ', 3600 at most.'],
   [/as `vercel board --name` takes it/g, 'as `bdx --name` takes it'],
   [/`msg_<uuid>_3`/g, '`812`'],
+  [/besides the ones the channel is synced to\./g, 'besides the ones the channel is synced to. Not on this board yet: a call that names any fails with `not_supported`.'],
   [/\b([Aa]) Vercel board\b/g, '$1 board'],
   [/\bVercel board\b/g, 'board'],
 ]

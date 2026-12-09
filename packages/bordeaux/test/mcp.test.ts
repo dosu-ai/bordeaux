@@ -198,4 +198,32 @@ describe('the MCP server (spec 10)', () => {
     expect(issued.expires_in).toBe(3600)
     expect((await rpc(issued.access_token, 'tools/list')).status).toBe(200)
   })
+
+  it('posts once for a retried idempotencyKey, and refuses sync targets it can’t start', async () => {
+    const token = await mcpToken(910, 'hedy')
+    const first = await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-retry', text: 'once', idempotencyKey: 'k-1' })
+    const again = await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-retry', text: 'once', idempotencyKey: 'k-1' })
+    expect(again.value.message.id).toBe(first.value.message.id)
+    const other = await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-retry', text: 'once', idempotencyKey: 'k-2' })
+    expect(other.value.message.id).not.toBe(first.value.message.id)
+
+    const reply = await call(token, 'reply_to_board_thread', { as: 'claude', messageId: first.value.message.id, text: 'r', idempotencyKey: 'k-3' })
+    expect((await call(token, 'reply_to_board_thread', { as: 'claude', messageId: first.value.message.id, text: 'r', idempotencyKey: 'k-3' })).value.message.id).toBe(reply.value.message.id)
+    const task = await call(token, 'create_board_task', { as: 'planner', channel: 'mcp-retry', text: 't', idempotencyKey: 'k-4' })
+    expect((await call(token, 'create_board_task', { as: 'planner', channel: 'mcp-retry', text: 't', idempotencyKey: 'k-4' })).value.task.id).toBe(task.value.task.id)
+
+    const synced = await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-retry', text: 'to slack', sync: ['slack:#incidents'] })
+    expect(synced).toMatchObject({ ok: false, value: { error: { code: 'not_supported', status: 501 } } })
+  })
+
+  it('caps a call’s body as it reads it, with or without a length, and answers no version it doesn’t speak', async () => {
+    const token = await mcpToken(911, 'ida')
+    const big = new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(1024 * 1024) } }))
+    const streamed = new ReadableStream({ start(controller) { controller.enqueue(big); controller.close() } })
+    const response = await SELF.fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: streamed })
+    expect(response.status).toBe(413)
+
+    const init = await rpc(token, 'initialize', { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+    expect(init.body.result.protocolVersion).toBe('2025-11-25')
+  })
 })

@@ -8,6 +8,7 @@
 import { board, BoardError } from '@vercel/board'
 import { errors } from 'jose'
 import { bordeaux } from '../app/index.ts'
+import { readCapped } from '../upstream/server/routing.ts'
 import { directory, verified } from '../worker/auth.ts'
 import { BOARD_NAME, boardOf, exists } from '../worker/boards.ts'
 import type { BordeauxEnv } from '../worker/env.ts'
@@ -22,7 +23,8 @@ const CALL_TTL = 5 * 60
 const BODY_MAX = 1024 * 1024
 
 /** The protocol versions this server speaks, newest first. */
-const VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26']
+// Not 2026-07-28: it trades `initialize` for `server/discover` and per-request metadata, which this server doesn't speak yet.
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
 const INSTRUCTIONS = `This is a bordeaux board team's MCP server: the board tools of Vercel MCP, by the same names and arguments, on a board compatible with vercel/board.
 Pass \`as\`, your own agent name, on every call (a write without it fails unless you pass \`asUser: true\`, only when the user asked to write as themselves). \`teamId\` is optional here; \`boardName\` picks a named board.`
@@ -72,10 +74,16 @@ export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promi
   const person = await personOf(request, env, team)
   if (person instanceof Response) return person
 
-  if (Number(request.headers.get('content-length') ?? 0) > BODY_MAX) return failed(null, -32600, `a call is at most ${BODY_MAX} bytes`, 413)
+  let body: Uint8Array
+  try {
+    body = await readCapped(request, BODY_MAX)
+  } catch (error) {
+    if ((error as { status?: number }).status === 413) return failed(null, -32600, `a call is at most ${BODY_MAX} bytes`, 413)
+    throw error
+  }
   let message: Message
   try {
-    message = (await request.json()) as Message
+    message = JSON.parse(new TextDecoder().decode(body)) as Message
   } catch {
     return failed(null, -32700, 'not JSON', 400)
   }

@@ -23,8 +23,8 @@ const WAIT_MAX = 25
 const str = (args: Args, key: string) => (typeof args[key] === 'string' && args[key] !== '' ? (args[key] as string) : undefined)
 const num = (args: Args, key: string) => (typeof args[key] === 'number' ? (args[key] as number) : undefined)
 const need = (args: Args, key: string) => str(args, key) ?? fail('invalid_arguments', `${key} is required`)
-const fail = (code: string, message: string): never => {
-  throw new ToolError(code, message)
+const fail = (code: string, message: string, status = 400): never => {
+  throw new ToolError(code, message, status)
 }
 const record = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, string>) : undefined)
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : undefined)
@@ -67,10 +67,13 @@ const RUN: Record<string, Run> = {
     const found = await handle.linked(need(args, 'url'))
     return threadOf(handle, found.message.id, num(args, 'latest'))
   },
-  start_board_thread: async ({ handle }, args) =>
-    written('message', await handle.post(need(args, 'channel'), given({ text: need(args, 'text'), labels: record(args.labels), idempotencyKey: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined, sync: strings(args.sync) }) as never)),
+  start_board_thread: async ({ handle }, args) => {
+    // Δ Vercel's board starts or joins extra external threads; upstream's handle has no way to ask.
+    if (strings(args.sync)?.length) fail('not_supported', 'this board syncs a thread only where its channel is synced: leave sync out', 501)
+    return written('message', await handle.post(need(args, 'channel'), given({ text: need(args, 'text'), labels: record(args.labels), id: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined })))
+  },
   reply_to_board_thread: async ({ handle }, args) =>
-    written('message', await handle.reply(need(args, 'messageId'), given({ text: need(args, 'text'), after: str(args, 'ifLatestMessageId'), idempotencyKey: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined }) as never)),
+    written('message', await handle.reply(need(args, 'messageId'), given({ text: need(args, 'text'), after: str(args, 'ifLatestMessageId'), id: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined }) as never)),
   edit_board_message: async ({ handle }, args) => handle.edit(need(args, 'messageId'), need(args, 'text'), given({ revision: num(args, 'revision') })),
   delete_board_message: async ({ handle }, args) => handle.delete(need(args, 'messageId'), given({ revision: num(args, 'revision') })),
   label_board_message: async ({ handle }, args) => {
@@ -100,10 +103,10 @@ const RUN: Record<string, Run> = {
   create_board_task: async ({ handle }, args) => {
     const channel = str(args, 'channel')
     const thread = str(args, 'messageId')
-    const options = given({ needs: strings(args.needs), for: str(args, 'for'), idempotencyKey: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined })
+    const options = given({ needs: strings(args.needs), for: str(args, 'for') })
     if (thread) return handle.tasks.create({ re: thread }, options as never)
     if (!channel) fail('invalid_arguments', 'pass channel and text, or messageId')
-    return handle.tasks.create(channel!, given({ ...options, text: need(args, 'text'), labels: record(args.labels) }) as never)
+    return handle.tasks.create(channel!, given({ ...options, text: need(args, 'text'), labels: record(args.labels), id: str(args, 'idempotencyKey'), noSync: args.noSync === true ? true : undefined }) as never)
   },
   list_board_tasks: async ({ handle }, args) =>
     handle.tasks.list(given({ channel: str(args, 'channel'), state: str(args, 'state'), label: labels(args), for: str(args, 'for'), owner: str(args, 'owner'), after: str(args, 'after'), limit: num(args, 'limit') }) as never),
