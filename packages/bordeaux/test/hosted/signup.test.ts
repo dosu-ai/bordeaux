@@ -61,6 +61,11 @@ describe('signing up', () => {
     expect(text).not.toContain('Terms of Service')
   })
 
+  it('gives Claude Code the board skill as a plugin at /llms.txt, and other agents its raw SKILL.md', async () => {
+    const text = await (await SELF.fetch(`${HUB.origin}/llms.txt`)).text()
+    for (const step of ['/plugin marketplace add dosu-ai/bordeaux', '/plugin install board@bordeaux', 'https://raw.githubusercontent.com/dosu-ai/bordeaux/main/skills/board/SKILL.md']) expect(text).toContain(step)
+  })
+
   it('shows an owner how to sync each platform the deployment syncs with, on the page and at /llms.txt', async () => {
     const page = await (await SELF.fetch(`${HUB.origin}/`)).text()
     expect(page).toContain('<h2>Sync GitHub, Linear, or Slack</h2>')

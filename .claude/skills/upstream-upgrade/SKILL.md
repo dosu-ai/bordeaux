@@ -6,11 +6,11 @@ description: Move bordeaux to a new @vercel/board release. Use when npm has a ne
 # Upgrade bordeaux to a new upstream release
 
 bordeaux pins one `@vercel/board` release and keeps up with upstream one release at a time
-([spec/00, "Tracking upstream"](../../spec/00-overview.md#tracking-upstream), decided in
-[Q11](../../QUESTIONS.md#q11)). This skill moves the pin. People follow it, and so does the
+([spec/00, "Tracking upstream"](../../../spec/00-overview.md#tracking-upstream), decided in
+[Q11](../../../QUESTIONS.md#q11)). This skill moves the pin. People follow it, and so does the
 daily routine that watches npm for new releases.
 
-Read [AGENTS.md](../../AGENTS.md) in full first and follow it: it wins where this skill
+Read [AGENTS.md](../../../AGENTS.md) in full first and follow it: it wins where this skill
 disagrees. Then read spec/00's "Working around upstream" and "Tracking upstream".
 
 An upgrade keeps bordeaux wire-compatible with upstream's protocol and at parity with
@@ -88,7 +88,7 @@ it (vendored as is, ported, a new **Δ**, or nothing to do and why). That note b
 request's body.
 
 - **`api/routes.ts`** is the route table: request and response shapes. A new or changed
-  route changes [spec/01](../../spec/01-protocol.md)'s inventory, and may need a backend
+  route changes [spec/01](../../../spec/01-protocol.md)'s inventory, and may need a backend
   method.
 - **`api/protocol.ts`** lists the protocol methods. A new method goes in
   `packages/bordeaux/src/worker/backend.ts` `METHODS` and needs a handler in the Durable
@@ -98,7 +98,7 @@ request's body.
   `@vercel/board`, so `pnpm check` shows what no longer fits.
 - **`contract/*`** is the data model: events, folds, schemas. Most of it is vendored, so the
   diff lands in `src/upstream/contract/`. A new event or fold can change what the DO writes
-  and how its tables are built ([spec/02](../../spec/02-model.md)).
+  and how its tables are built ([spec/02](../../../spec/02-model.md)).
 - **The conformance kit** (`src/conformance/`) is what CI runs against bordeaux. A new
   check is a behavior bordeaux must have; read it before you run it.
 
@@ -157,7 +157,7 @@ changing it.
 ## 6. Re-check every workaround
 
 Each one depends on upstream details that can move without notice. The
-[Q7 table](../../QUESTIONS.md#how-each-upstream-mismatch-is-handled-under-q7) lists them;
+[Q7 table](../../../QUESTIONS.md#how-each-upstream-mismatch-is-handled-under-q7) lists them;
 check each row still holds, and update the table when one changes.
 
 - **Build-time aliases.** `@vercel/connect/chat` maps to bordeaux's stand-in
@@ -185,7 +185,7 @@ check each row still holds, and update the table when one changes.
   board's API.
 - **What `bdx` relies on.** `bdx` (`src/cli/bdx.ts`) runs upstream's commands through
   `createApp({ appName: 'bdx' })` with `BOARD_URL` and a fresh `BOARD_TOKEN` set in-process
-  ([spec/07](../../spec/07-clients.md#how-it-runs-a-command)). Diff:
+  ([spec/07](../../../spec/07-clients.md#how-it-runs-a-command)). Diff:
   - `src/cli/embedded.ts`: `createApp`'s options, and that without `login` or `token` it
     still takes the token from `BOARD_TOKEN`; `teamBoard` and what it does with no URL.
   - `src/client/node.ts` `connect()`: when it reads `BOARD_TOKEN`, how long it caches a
@@ -194,9 +194,11 @@ check each row still holds, and update the table when one changes.
   - `src/cli/commands.ts` and its flags: what `bdx` intercepts before `createApp` sees it
     (`list`, `--name`, `--scope`, `--ensure`, `grants create --github-user` and
     `--service`), and the help it prints after its own.
+  - `src/cli/main.ts` `whoami` and `formatAccess`: `bdx whoami` answers itself, copying their
+    rows and `--json` so `source` can say `bdx login`.
 
   If any of these changed, check `bdx` end to end with
-  [verify-bordeaux](../../.claude/skills/verify-bordeaux/SKILL.md).
+  [verify-bordeaux](../verify-bordeaux/SKILL.md).
 - **Upstream's skill and test fixtures.** `skills/board` and `test/sync-fixtures.ts` are
   adapted from upstream at the pin and say so in their headers. Port what changed in
   upstream's `skills/board` and `packages/board/test/sync-fixtures.ts`, and move their headers

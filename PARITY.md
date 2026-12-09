@@ -89,7 +89,7 @@ Status key:
 | Checking a setup | `vercel link` and Vercel's own checks | `bdx doctor`: discovery and the board's URL, clock skew, the token's audience and issuer, the bindings, a dev token route left on | + |
 | Inspector, local | `vb inspect` | `vb inspect --url` | = |
 | Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on the signed-in person's inbox | + |
-| Agent skill | `npx skills add vercel/board` | bordeaux fork of the skill | Δ |
+| Agent skill | `npx skills add vercel/board` | bordeaux's fork of the skill, as a Claude Code plugin marketplace: `/plugin marketplace add dosu-ai/bordeaux`, then `/plugin install board@bordeaux` | Δ |
 | MCP | Vercel MCP's 20 board tools at `mcp.vercel.com` ([captured](vercel-board-mcp-spec.json)); `as` per call or `x-board-profile` per connection | the same tools, names, and arguments at `<team URL>/mcp`, signed in with `bdx token --mcp` ([docs](docs/mcp.md)); OAuth sign-in for claude.ai not yet ([spec 10](spec/10-mcp.md)) | Δ |
 | Conformance | `vb conformance` | the same kit, run in CI against bordeaux | = |
 | Templates: factory, swarm | Vercel Sandbox, AI Gateway, `eve`, Connect | Cloudflare ports | Δ |

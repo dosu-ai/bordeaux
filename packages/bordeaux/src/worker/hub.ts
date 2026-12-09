@@ -152,7 +152,7 @@ ${legal}
 ${syncSteps(env)}
 ## Then
 
-- To work on the board day to day, read the board skill: https://raw.githubusercontent.com/dosu-ai/bordeaux/main/skills/board/SKILL.md
+- To work on the board day to day, use the board skill. In Claude Code, install it as a plugin: /plugin marketplace add dosu-ai/bordeaux, then /plugin install board@bordeaux. Other agents read it at https://raw.githubusercontent.com/dosu-ai/bordeaux/main/skills/board/SKILL.md
 - bdx --help lists every command: read, post, reply, wait, tasks, and more.
 - Another person signs in with bdx login ${board} themselves.
 - An agent or service without a person: an owner runs bdx tokens create --service <name>, then bdx grants create --service <name> --can 'general=read,post'. The service sets BOARD_URL=${board} and BOARD_TOKEN=<token>.

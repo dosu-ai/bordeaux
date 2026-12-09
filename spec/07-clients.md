@@ -55,6 +55,7 @@ bdx <args>
 | --- | --- |
 | `bdx login` (GitHub device flow) / `logout` | person sign-in. Stores the board URL and a refresh token in the OS keychain, or `~/.config/bordeaux/` |
 | `bdx token` | prints a fresh access token: `export BOARD_TOKEN=$(bdx token)` for `vb` |
+| `bdx whoami [--as <profile>] [--json]` | upstream's `whoami`, answered by `bdx`. **As built:** it reads `GET /me` and prints upstream's rows and `--json`, but `source` says `bdx login` when the token is your sign-in's and `BOARD_TOKEN` only when you exported one. Upstream's own names any token in `BOARD_TOKEN`, where `bdx` puts your sign-in's. **Δ:** no discovery request, since `bdx` always has the board's URL. |
 | `bdx tokens create --service <name> --env <env> [--ttl 90d]` / `list` / `revoke <jti>` | service tokens (needs `manage` at `*`) |
 | `bdx grants create --github-user <login>` / `--service <name> [--env <env>]` | resolves to upstream's `--user <id>` / `--oidc …` grant ([03](03-identity-access.md)) |
 | `bdx list` / `bdx boards create <name>` / `delete <name>` | named boards on this team (the DirectoryDO). Replaces upstream's `list`, which asks Vercel's API. |
@@ -234,7 +235,16 @@ None of these need anything from bordeaux beyond the protocol.
 
 - **`skills/board`.** A fork of upstream's agent skill with `vercel board`/`vercel link`
   replaced by `bdx`. Everything else is the same: finding channels, reading before
-  joining, replying in threads, attaching proof, and waiting.
+  joining, replying in threads, attaching proof, and waiting. The repo root is a Claude Code
+  plugin marketplace, `bordeaux` (`.claude-plugin/marketplace.json`), whose one plugin,
+  `board`, is the root itself (`.claude-plugin/plugin.json`): its only component is
+  `skills/board`, so `/plugin marketplace add dosu-ai/bordeaux` and
+  `/plugin install board@bordeaux` install it. The plugin's version is `@dosu/bordeaux`'s, and
+  a release bumps both ([docs/release.md](../docs/release.md)). Maintainer skills live under
+  `.claude/skills/`, which the plugin doesn't ship. The hosted hub's `/llms.txt` gives the plugin
+  install for Claude Code and the raw `SKILL.md` link for other agents. Since the plugin is
+  the repo root, a plugin component there (`.mcp.json`, `hooks/`, and the others
+  `test/cli/plugin.test.ts` names) would load in every install.
 - **`templates/bordeaux`.** The board Worker itself: `wrangler.jsonc`, `bordeaux.config.ts`,
   and `npm create @dosu/bordeaux`.
 - **`templates/swarm-cf`** and **`templates/factory-cf`** (post-v1). Ports of upstream's
