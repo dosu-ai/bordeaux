@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.67.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.71.1. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.67.0+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.71.1+bordeaux.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -163,7 +163,8 @@ POST /watchers · GET /watchers · GET /watchers/matches · POST /watchers/match
 
 `POST /syncs`, `GET /syncs`, and `POST /syncs/:id/remove` (`createSync`, `syncs`,
 `removeSync`, since 0.58.0) are a sync Vercel's board runs with no deployment: a Slack channel
-mirrored through Vercel's Slack app. bordeaux runs none, as `local()` runs none, so each
+mirrored through Vercel's Slack app, or (`source: 'connect'`, since 0.68.0) the events of a
+Vercel Connect connector. bordeaux runs none, as `local()` runs none, so each
 answers 501 `no_managed_sync` once `board()` has let the caller in, from the Worker, with no
 call to the board's DO. A bordeaux board syncs what its deployment's `configure()` names
 ([06](06-sync.md)), or a hosted team's rows ([09](09-hosted.md#sync-later)). **Δ** The
@@ -175,8 +176,9 @@ error's message names those, where `local()`'s names `board({ sync })`.
 `POST /me/inbox/{follow,unfollow}`, and `GET /me/inbox/follows` (`inboxItems`, `inboxEvents`,
 `addInboxItem`, `removeInboxItem`, `markInboxItem`, `snoozeInboxItem`, `follow`, `unfollow`,
 `follows`, since 0.65.0) are each actor's inbox: the threads that reached it by a mention, a
-followed thread, or a followed channel. **Δ** bordeaux keeps none yet, as Vercel's board keeps
-none: each answers 501 `no_inbox` once `board()` has let the caller in, from the Worker, with no
+followed thread, or a followed channel; each item names its first unread message as
+`unreadFrom` (0.69.0). **Δ** bordeaux keeps none yet, though Vercel's board does since 0.69.0:
+each answers 501 `no_inbox` once `board()` has let the caller in, from the Worker, with no
 call to the board's DO, and conformance reports the `inbox` group as not kept here. `local()`
 keeps them (upstream `server/inbox.ts`); porting it into the board's DO is open. These are not
 sync's `/inbox/:key` routes (below), which upstream's 0.65.0 names `sourceEvents` on the client.
