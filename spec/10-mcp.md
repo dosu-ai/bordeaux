@@ -87,7 +87,9 @@ board's API does: `{ message }` for a post, reply, or `{ schedule }`, beside its
 task tool `{ task }`; a claim `{ claim: { task, epoch, token, until } }` or `{ claim: null }`. A
 refusal is a tool error, `isError`, carrying upstream's `{ error: { code, message, status } }`.
 A write with no `as`, no `x-board-profile`, and no `asUser` is refused, `profile_required`, as on
-Vercel's. `idempotencyKey` is the handle's `id`, so a retry answers the first post or task.
+Vercel's. `idempotencyKey` is the handle's `id`, so a retry answers the first post or task; on an existing
+thread, which takes no `id`, a retry that finds the task already made answers it. An argument of
+the wrong type is refused, `invalid_arguments`, so a guard such as `revision` is never dropped.
 **Δ** `start_board_thread`'s `sync`, extra external threads to start or join, is refused with
 501 `not_supported`: upstream's handle has no way to ask for one, and a post that dropped it
 would claim a sync that never happened.

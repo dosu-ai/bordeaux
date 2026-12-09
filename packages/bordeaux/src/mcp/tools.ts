@@ -1,7 +1,7 @@
 // The MCP server's tools (spec 10, "Tools"): Vercel MCP's board tools by name and arguments, each
 // run on a board handle's own methods, as the person the call's token names. `tools.json` is their
 // list, built from vercel-board-mcp-spec.json by scripts/mcp-tools.mjs.
-import type { Board, ClaimedTask, Filters, ThreadView } from '@vercel/board'
+import { BoardError, type Board, type ClaimedTask, type Filters, type ThreadView } from '@vercel/board'
 import list from './tools.json' with { type: 'json' }
 
 export type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
@@ -17,8 +17,15 @@ export class ToolError extends Error {
 /** Waits are at most 25 s, as Vercel's: the step upstream's own `wait()` long-polls in. */
 const WAIT_MAX = 25
 
-const str = (args: Args, key: string) => (typeof args[key] === 'string' && args[key] !== '' ? (args[key] as string) : undefined)
-const num = (args: Args, key: string) => (typeof args[key] === 'number' ? (args[key] as number) : undefined)
+/** An argument of one type, or nothing when it's left out: one of another type is refused, so a guard such as `revision` is never dropped quietly. */
+function typed<T>(args: Args, key: string, type: 'string' | 'number'): T | undefined {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== type) fail('invalid_arguments', `${key}: a ${type}`)
+  return value as T
+}
+const str = (args: Args, key: string) => typed<string>(args, key, 'string') || undefined
+const num = (args: Args, key: string) => typed<number>(args, key, 'number')
 const need = (args: Args, key: string) => str(args, key) ?? fail('invalid_arguments', `${key} is required`)
 const fail = (code: string, message: string, status = 400): never => {
   throw new ToolError(code, message, status)
@@ -102,7 +109,15 @@ const RUN: Record<string, Run> = {
     const channel = str(args, 'channel')
     const thread = str(args, 'messageId')
     const options = given({ needs: strings(args.needs), for: str(args, 'for') })
-    if (thread) return handle.tasks.create({ re: thread }, options as never)
+    if (thread) {
+      // The board takes no retry key on an existing thread, so a retry that finds the task its first try made answers that task.
+      try {
+        return await handle.tasks.create({ re: thread }, options as never)
+      } catch (error) {
+        if (!(str(args, 'idempotencyKey') && error instanceof BoardError && error.code === 'already_a_task')) throw error
+        return { task: (await handle.thread(thread)).message }
+      }
+    }
     if (!channel) fail('invalid_arguments', 'pass channel and text, or messageId')
     return handle.tasks.create(channel!, given({ ...options, text: need(args, 'text'), labels: record(args.labels), id: str(args, 'idempotencyKey'), noSync: flag(args, 'noSync') }) as never)
   },

@@ -236,4 +236,18 @@ describe('the MCP server (spec 10)', () => {
     const init = await rpc(token, 'initialize', { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
     expect(init.body.result.protocolVersion).toBe('2025-11-25')
   })
+
+  it('refuses a mistyped guard instead of dropping it, and answers a retried promotion with its task', async () => {
+    const token = await mcpToken(913, 'sophie')
+    const posted = (await call(token, 'start_board_thread', { as: 'claude', channel: 'mcp-guards', text: 'v1' })).value.message
+    const edited = await call(token, 'edit_board_message', { as: 'claude', messageId: posted.id, text: 'v2', revision: String(posted.revision) })
+    expect(edited.value.error).toMatchObject({ code: 'invalid_arguments' })
+    expect((await api(await tokenFor(913, 'sophie'), 'GET', `/messages/${posted.id}`)).body.message.text).toBe('v1')
+
+    const first = await call(token, 'create_board_task', { as: 'planner', messageId: posted.id, idempotencyKey: 'p-1' })
+    const again = await call(token, 'create_board_task', { as: 'planner', messageId: posted.id, idempotencyKey: 'p-1' })
+    expect(again.value.task.id).toBe(first.value.task.id)
+    expect(again.value.task.task).toMatchObject({ state: first.value.task.task.state })
+    expect((await call(token, 'create_board_task', { as: 'planner', messageId: posted.id })).value.error).toMatchObject({ code: 'already_a_task' })
+  })
 })
