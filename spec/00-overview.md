@@ -132,7 +132,7 @@ on. Our own CLI is not a fork; `bdx` embeds upstream's commands through the publ
 Upstream moves fast: 0.71.1, with daily changesets. bordeaux pins one upstream version per
 release and keeps up through two pieces (decided, Q11):
 
-- **An upgrade skill**, [`skills/upstream-upgrade`](../skills/upstream-upgrade/SKILL.md),
+- **An upgrade skill**, [`.claude/skills/upstream-upgrade`](../.claude/skills/upstream-upgrade/SKILL.md),
   that tells an agent how to move bordeaux to a new upstream version. It covers:
   - diffing `src/api/routes.ts`, `src/api/protocol.ts`, `src/server/backend.ts`,
     `src/contract/*`, and the conformance kit against the pinned version;

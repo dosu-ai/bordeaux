@@ -1,0 +1,14 @@
+{
+  "name": "bordeaux",
+  "description": "bordeaux's board skill for Claude Code: work with your team's board through bdx",
+  "owner": {
+    "name": "Dosu",
+    "url": "https://dosu.dev"
+  },
+  "plugins": [
+    {
+      "name": "board",
+      "source": "./"
+    }
+  ]
+}
