@@ -16,10 +16,14 @@ function bdx(...args: string[]): Promise<{ code: number; stdout: string; stderr:
 }
 
 function bdxIn(config: string, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const env = { ...process.env, XDG_CONFIG_HOME: config }
-  delete env.BOARD_URL
-  delete env.BOARD_TOKEN
-  delete env.BOARD_NAME
+  return bdxWith({}, config, ...args)
+}
+
+/** As `bdxIn`, with variables a person exported: `BOARD_TOKEN`, say. */
+function bdxWith(set: Record<string, string>, config: string, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: config }
+  for (const name of ['BOARD_URL', 'BOARD_TOKEN', 'BOARD_NAME', 'BOARD_PROFILE', 'BOARD_AVATAR']) delete env[name]
+  Object.assign(env, set)
   return new Promise((resolve) => {
     execFile(process.execPath, [BDX, ...args], { env, timeout: 15_000 }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code ?? 1) : 0, stdout, stderr }),
@@ -161,6 +165,49 @@ describe('bdx sync list', () => {
       expect(run.stdout).toContain('linear  ENG')
       expect(run.stderr).toBe('linear stopped syncing: Linear refused the refresh token: bdx sync link linear\n')
       for (const line of run.stderr.split('\n')) expect(line.length).toBeLessThanOrEqual(80)
+    } finally {
+      board.close()
+      rmSync(config, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('bdx whoami', () => {
+  it('says a token from bdx login came from bdx login, and one you exported came from BOARD_TOKEN', async () => {
+    const sent: { authorization?: string; profile?: string }[] = []
+    const board = createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      // Discovery, which upstream's whoami reads too.
+      if (request.url !== '/me') return void response.end(JSON.stringify({ url: `http://${request.headers.host}`, audience: `http://${request.headers.host}`, project_id: null }))
+      sent.push({ authorization: request.headers.authorization, profile: request.headers['x-board-profile'] as string | undefined })
+      response.end(JSON.stringify({
+        actor: 'github:1', principal: 'github:1', kind: 'user', handle: 'ada', name: 'Ada', avatar: null, profile: null,
+        expiresAt: new Date(Date.now() + 90.5 * 60_000).toISOString(),
+        can: { 'ci/': ['read', 'post'], '*': ['read'] },
+      }))
+    })
+    await new Promise<void>((resolve) => board.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(board.address() as AddressInfo).port}`
+    const config = mkdtempSync(join(tmpdir(), 'bdx-signed-'))
+    mkdirSync(join(config, 'bordeaux'))
+    const tokens = { [url]: { access_token: 'test-access', expires_at: new Date(Date.now() + 3_600_000).toISOString() } }
+    writeFileSync(join(config, 'bordeaux', 'credentials.json'), JSON.stringify({ current: url, boards: { [url]: { refresh_token: 'test-refresh', tokens } } }))
+    const rows = (source: string) => ['Ada (github:1)', `board   ${url}`, `source  ${source}`, 'token   expires in 1h 30m', 'can     ci/  read post', '        *    read', ''].join('\n')
+    try {
+      const signedIn = await bdxIn(config, 'whoami')
+      expect(signedIn).toEqual({ code: 0, stdout: rows('bdx login'), stderr: '' })
+      const exported = await bdxWith({ BOARD_TOKEN: 'test-exported' }, config, 'whoami')
+      expect(exported).toEqual({ code: 0, stdout: rows('BOARD_TOKEN'), stderr: '' })
+      const json = await bdxIn(config, 'whoami', '--json')
+      expect(json.code).toBe(0)
+      expect(JSON.parse(json.stdout)).toMatchObject({ actor: 'github:1', name: 'Ada', board: url, source: 'bdx login', can: { 'ci/': ['read', 'post'] } })
+      expect((await bdxIn(config, 'whoami', '--as', 'claude')).code).toBe(0)
+      expect(sent).toEqual([
+        { authorization: 'Bearer test-access' },
+        { authorization: 'Bearer test-exported' },
+        { authorization: 'Bearer test-access' },
+        { authorization: 'Bearer test-access', profile: 'claude' },
+      ])
     } finally {
       board.close()
       rmSync(config, { recursive: true, force: true })

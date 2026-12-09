@@ -52,6 +52,7 @@ bdx <args>
 | --- | --- |
 | `bdx login` (GitHub device flow) / `logout` | person sign-in. Stores the board URL and a refresh token in the OS keychain, or `~/.config/bordeaux/` |
 | `bdx token` | prints a fresh access token: `export BOARD_TOKEN=$(bdx token)` for `vb` |
+| `bdx whoami [--as <profile>] [--json]` | upstream's `whoami`, answered by `bdx`. **As built:** it reads `GET /me` and prints upstream's rows and `--json`, but `source` says `bdx login` when the token is your sign-in's and `BOARD_TOKEN` only when you exported one. Upstream's own names any token in `BOARD_TOKEN`, where `bdx` puts your sign-in's. **Δ:** no discovery request, since `bdx` always has the board's URL. |
 | `bdx tokens create --service <name> --env <env> [--ttl 90d]` / `list` / `revoke <jti>` | service tokens (needs `manage` at `*`) |
 | `bdx grants create --github-user <login>` / `--service <name> [--env <env>]` | resolves to upstream's `--user <id>` / `--oidc …` grant ([03](03-identity-access.md)) |
 | `bdx list` / `bdx boards create <name>` / `delete <name>` | named boards on this team (the DirectoryDO). Replaces upstream's `list`, which asks Vercel's API. |
