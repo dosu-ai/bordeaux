@@ -91,8 +91,8 @@ async function login(url: string) {
   fail('the code expired before you entered it: run bdx login again')
 }
 
-/** The deployment a board's URL, or its MCP server's (`<deployment>/mcp`), is on. */
-const deploymentOf = (url: string) => url.replace(/\/(?:b\/[^/]+|mcp)$/, '')
+/** The deployment a board's URL is on: a named board is at `<deployment>/b/<name>`. */
+const deploymentOf = (url: string) => url.replace(/\/b\/[^/]+$/, '')
 
 /** The deployment this run uses: --url, BOARD_URL, or the one you last signed in to. */
 function deploymentUrl(args: string[]): string | null {
@@ -117,14 +117,16 @@ function boardUrl(args: string[]): string | null {
  * A fresh access token for the board at `url`, made out to it (a token for one board isn't
  * another's), renewing the sign-in when the one kept is close to running out.
  */
-async function accessToken(url: string, force = false, early = EARLY_MS): Promise<string> {
-  const found = await tokenOrWhy(url, force, early)
+/** How a token is fetched: `force` renews it however long it has left, `early` is how much it must have left, `deployment` is whose sign-in, when `url` isn't a board's. */
+type TokenOptions = { force?: boolean; early?: number; deployment?: string }
+
+async function accessToken(url: string, options: TokenOptions = {}): Promise<string> {
+  const found = await tokenOrWhy(url, options)
   return 'token' in found ? found.token : fail(found.why)
 }
 
 /** `accessToken`, saying why there's none instead of exiting: what `bdx doctor` reports. */
-async function tokenOrWhy(url: string, force = false, early = EARLY_MS): Promise<{ token: string } | { why: string }> {
-  const deployment = deploymentOf(url)
+async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string }> {
   const store = load()
   const saved = store.boards[deployment]
   if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}` }
@@ -639,10 +641,12 @@ async function main(argv: string[]) {
     return
   }
   if (word === 'token') {
+    const force = argv.includes('--fresh')
     // --mcp: a token for the team's MCP server, which no board takes (spec 10).
-    const mcp = argv.includes('--mcp')
-    const url = mcp ? `${deploymentUrl(argv) ?? fail('no board: run bdx login <url>')}/mcp` : (boardUrl(argv) ?? fail('no board: run bdx login <url>'))
-    process.stdout.write(`${await accessToken(url, argv.includes('--fresh'), mcp ? MCP_EARLY_MS : EARLY_MS)}\n`)
+    if (argv.includes('--mcp')) {
+      const deployment = deploymentUrl(argv) ?? fail('no board: run bdx login <url>')
+      process.stdout.write(`${await accessToken(`${deployment}/mcp`, { force, early: MCP_EARLY_MS, deployment })}\n`)
+    } else process.stdout.write(`${await accessToken(boardUrl(argv) ?? fail('no board: run bdx login <url>'), { force })}\n`)
     return
   }
   // Upstream sends these to Vercel's API; a bordeaux deployment keeps its team's boards itself.

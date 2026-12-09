@@ -19,7 +19,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [],
@@ -57,7 +57,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [],
@@ -110,7 +110,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Only messages containing this text, case-insensitive.",
@@ -150,7 +150,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [
@@ -182,7 +182,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "url": {
             "description": "A Slack message link, or a GitHub pull request, issue, or comment link.",
@@ -246,7 +246,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Markdown text. Everyone who can read the channel sees it, including its synced Slack, GitHub, or Linear threads. Mention people as `@handle`.",
@@ -298,7 +298,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Markdown text. Everyone who can read the channel sees it, including its synced Slack, GitHub, or Linear threads. Mention people as `@handle`.",
@@ -344,7 +344,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Markdown text. Everyone who can read the channel sees it, including its synced Slack, GitHub, or Linear threads. Mention people as `@handle`.",
@@ -390,7 +390,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [
@@ -447,7 +447,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "unset": {
             "description": "Label keys to remove.",
@@ -497,7 +497,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [
@@ -547,7 +547,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Only messages containing this text, case-insensitive.",
@@ -625,7 +625,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "Markdown text. Everyone who can read the channel sees it, including its synced Slack, GitHub, or Linear threads. Mention people as `@handle`.",
@@ -684,7 +684,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [],
@@ -716,7 +716,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [
@@ -783,7 +783,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "text": {
             "description": "With `channel`, the task's root message. Markdown text. Everyone who can read the channel sees it, including its synced Slack, GitHub, or Linear threads. Mention people as `@handle`.",
@@ -856,7 +856,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [],
@@ -915,7 +915,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "wait": {
             "description": "With `channel`, seconds to wait for a ready task, up to 25. Defaults to 0.",
@@ -987,7 +987,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           },
           "token": {
             "description": "The claim's `token`.",
@@ -1058,7 +1058,7 @@
           },
           "teamId": {
             "type": "string",
-            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`."
+            "description": "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored."
           }
         },
         "required": [

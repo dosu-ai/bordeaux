@@ -8,12 +8,15 @@ import { durable } from './backend.ts'
 import type { BordeauxEnv } from './env.ts'
 import { configOf, teamSyncOf, type SyncProvider } from './config.ts'
 import { Lru } from './lru.ts'
-import { boardUrl, type Team } from './team.ts'
+import { boardUrl, mcpAudience, type Team } from './team.ts'
 
 export { boardUrl }
 
 /** A board's name: 1 to 64 letters, numbers, and `._-`, matched whatever its case (as upstream's). */
 export const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+/** Whether this deployment issues tokens made out to `audience`: one of its boards, or its MCP server (spec 10). */
+export const takesAudience = (team: Team, audience: string) => audience === mcpAudience(team) || boardNamed(team, audience) !== undefined
 
 /** The board a URL of the team's names: null for the default, a name, or undefined for none. */
 export function boardNamed(team: Team, url: string): string | null | undefined {

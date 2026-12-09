@@ -24,10 +24,17 @@ const SAID = [
 
 const TEAM_ID = {
   type: 'string',
-  description: "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`.",
+  description: "Optional: the board's team. This server is one team's, so it needs none; one that names another team is refused with `team_mismatch`, and a Vercel team's ID is ignored.",
 }
 
-const said = (text) => SAID.reduce((at, [from, to]) => at.replace(from, to), text)
+const matched = new Set()
+const said = (text) =>
+  SAID.reduce((at, rule) => {
+    const [from, to] = rule
+    if (from.test(at)) matched.add(rule)
+    from.lastIndex = 0
+    return at.replace(from, to)
+  }, text)
 const rewrite = (value) => {
   if (Array.isArray(value)) return value.map(rewrite)
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, key === 'description' ? said(inner) : rewrite(inner)]))
@@ -43,5 +50,7 @@ const built = tools.map(({ name, description, inputSchema }) => {
 
 const left = JSON.stringify(built).match(/Vercel(?:'s)? board/g)
 if (left) throw new Error(`still names Vercel's board ${left.length} times: add a rule to SAID`)
+const stale = SAID.filter((rule) => !matched.has(rule))
+if (stale.length) throw new Error(`SAID rules that match nothing, so Vercel's words may be back: ${stale.map(([from]) => from).join(', ')}`)
 writeFileSync(out, `${JSON.stringify({ from: 'vercel-board-mcp-spec.json', captured, tools: built }, null, 2)}\n`)
 console.log(`${built.length} tools → src/mcp/tools.json`)

@@ -53,13 +53,19 @@ export const issuerKeys = (env: BordeauxEnv, team: Team): JWTVerifyGetKey => asy
 
 const SERVICE = /^service:[a-z0-9][a-z0-9-]{0,62}:[a-z0-9][a-z0-9-]{0,62}$/
 
+/** The bearer token a request carries, or null. */
+export const bearer = (request: Request): string | null => /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? null
+
+/** What a person's token says about them: who, their login, and whether they own the team. */
+export const personClaims = (sub: string, login: string, owner: boolean) => ({ sub, login, ...(owner ? { owner: true } : {}) })
+
 /**
  * A response refusing a revoked service token, or null. Checked in front of board() on every
  * request: board() keeps a token's principal until the token expires, and service tokens last up
  * to 90 days, so a check inside `authenticate` would stop being asked.
  */
 export async function revokedToken(env: BordeauxEnv, team: Team, request: Request): Promise<Response | null> {
-  const credential = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  const credential = bearer(request)
   if (!credential) return null
   let claims: JWTPayload
   try {

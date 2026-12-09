@@ -1,11 +1,11 @@
 // The token broker (spec 03, "People"): GitHub's device flow signs a person in, the board checks
 // they're in its GitHub org, and the board's own issuer hands them its tokens. The GitHub token is
 // used once, here, and never kept.
-import { directory, personId } from './auth.ts'
+import { directory, personClaims, personId } from './auth.ts'
 import type { Session } from './directory.ts'
 import type { BordeauxEnv } from './env.ts'
 import { membershipOf } from './github-app.ts'
-import { boardNamed } from './boards.ts'
+import { takesAudience } from './boards.ts'
 import { mcpAudience, type Team } from './team.ts'
 
 /** How long an access token lasts: the most `vb` and agents hold one before asking for another. */
@@ -69,19 +69,19 @@ export async function tokensFor(env: BordeauxEnv, team: Team, session: Session, 
   const dir = directory(env, team)
   // A token for the MCP server lasts an hour: a client renews it, and it reaches every board (spec 10).
   const ttl = audience === mcpAudience(team) ? MCP_TTL : ACCESS_TTL
-  const { token, expiresAt } = await dir.mint({ sub: `user:${session.id}`, login: session.login, ...(session.owner ? { owner: true } : {}) }, ttl, team.url, audience)
+  const { token, expiresAt } = await dir.mint(personClaims(`user:${session.id}`, session.login, session.owner), ttl, team.url, audience)
   const refresh = await dir.startSession(session)
   await dir.setOwner(personId(session.id), session.owner, session.expiresAt)
-  return { access: token, expiresAt, refresh }
+  return { access: token, expiresAt, ttl, refresh }
 }
 
 /** The board's tokens for a sign-in, as the token endpoint answers them. */
 async function issue(env: BordeauxEnv, team: Team, session: Session, audience: string | undefined): Promise<Response> {
-  const { access, expiresAt, refresh } = await tokensFor(env, team, session, audience)
+  const { access, expiresAt, ttl, refresh } = await tokensFor(env, team, session, audience)
   return Response.json({
     access_token: access,
     token_type: 'Bearer',
-    expires_in: audience === mcpAudience(team) ? MCP_TTL : ACCESS_TTL,
+    expires_in: ttl,
     expires_at: new Date(expiresAt).toISOString(),
     refresh_token: refresh,
     principal: personId(session.id),
@@ -105,7 +105,7 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   if (pathname !== '/auth/token') return oauthError(404, 'invalid_request', `no route ${pathname}`)
 
   const body = (await request.json().catch(() => ({}))) as { grant_type?: string; device_code?: string; refresh_token?: string; audience?: string }
-  if (body.audience !== undefined && body.audience !== mcpAudience(team) && boardNamed(team, body.audience) === undefined) return oauthError(400, 'invalid_target', `audience: ${body.audience} isn't one of this deployment's boards, or its MCP server`)
+  if (body.audience !== undefined && !takesAudience(team, body.audience)) return oauthError(400, 'invalid_target', `audience: ${body.audience} isn't one of this deployment's boards, or its MCP server`)
   if (body.grant_type === 'refresh_token') {
     if (!body.refresh_token) return oauthError(400, 'invalid_request', 'refresh_token is required')
     const session = await directory(env, team).takeSession(body.refresh_token)

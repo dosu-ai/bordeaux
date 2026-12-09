@@ -9,7 +9,7 @@ import { board, BoardError } from '@vercel/board'
 import { errors } from 'jose'
 import { bordeaux } from '../app/index.ts'
 import { readCapped } from '../upstream/server/routing.ts'
-import { directory, verified } from '../worker/auth.ts'
+import { bearer, directory, personClaims, verified } from '../worker/auth.ts'
 import { BOARD_NAME, boardOf, exists } from '../worker/boards.ts'
 import type { BordeauxEnv } from '../worker/env.ts'
 import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
@@ -47,7 +47,7 @@ function unauthorized(team: Team, description: string): Response {
 type Person = { sub: string; login: string; owner: boolean }
 
 async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise<Person | Response> {
-  const credential = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  const credential = bearer(request)
   if (!credential) return unauthorized(team, `no token: get one with bdx token --mcp`)
   try {
     const claims = await verified(env, team, credential, mcpAudience(team))
@@ -89,11 +89,12 @@ export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promi
   } catch {
     return failed(null, -32700, 'not JSON', 400)
   }
-  if (Array.isArray(message) || message?.jsonrpc !== '2.0') return failed(message?.id, -32600, 'one JSON-RPC 2.0 message per request')
-  // A notification, or a response from the client, needs no answer.
-  const response = message.method === undefined && ('result' in message || 'error' in message)
-  if (response || (typeof message.method === 'string' && (message.id === undefined || message.id === null))) return new Response(null, { status: 202, headers: HEADERS })
-  if (typeof message.method !== 'string') return failed(message.id, -32600, 'one JSON-RPC 2.0 message per request')
+  const accepted = () => new Response(null, { status: 202, headers: HEADERS })
+  const invalid = () => failed(message?.id, -32600, 'one JSON-RPC 2.0 message per request')
+  if (Array.isArray(message) || message?.jsonrpc !== '2.0') return invalid()
+  // A response from the client, or a notification, needs no answer.
+  if (typeof message.method !== 'string') return 'result' in message || 'error' in message ? accepted() : invalid()
+  if (message.id === undefined || message.id === null) return accepted()
 
   switch (message.method) {
     case 'initialize': {
@@ -135,26 +136,29 @@ async function call(request: Request, env: BordeauxEnv, team: Team, person: Pers
   if (teamId !== null && teamId !== team.id.toLowerCase() && teamId !== team.org?.toLowerCase())
     return refusal('team_mismatch', `this server is ${team.org ?? team.id}'s, not ${args.teamId}'s: leave teamId out`, 400)
 
-  const boardName = typeof args.boardName === 'string' && args.boardName !== '' ? args.boardName.toLowerCase() : null
-  if (boardName !== null && (!BOARD_NAME.test(boardName) || !(await exists(env, team, boardName))))
-    return refusal('no_board', `this team has no board named ${args.boardName}`, 404)
-
   // `as` names the agent; the connection's x-board-profile header names it for every call.
   const profile = typeof args.as === 'string' && args.as !== '' ? args.as : request.headers.get('x-board-profile') || null
   const asUser = args.asUser === true
   if (writes(name) && !profile && !asUser) return refusal('profile_required', 'pass as, your own agent name, or asUser: true when the user asked you to write as them', 400)
 
+  const boardName = typeof args.boardName === 'string' && args.boardName !== '' ? args.boardName.toLowerCase() : null
+  const noBoard = () => refusal('no_board', `this team has no board named ${args.boardName}`, 404)
+  if (boardName !== null && !BOARD_NAME.test(boardName)) return noBoard()
   const url = boardUrl(team, boardName)
-  const { token } = await directory(env, team).mint({ sub: person.sub, login: person.login, ...(person.owner ? { owner: true } : {}) }, CALL_TTL, team.url, url)
+  // Both are directory calls: ask them together, and drop the token for a board that isn't there.
+  const [found, { token }] = await Promise.all([
+    boardName === null || exists(env, team, boardName),
+    directory(env, team).mint(personClaims(person.sub, person.login, person.owner), CALL_TTL, team.url, url),
+  ])
+  if (!found) return noBoard()
   const served = boardOf(env, team, boardName)
   const base = board({ backend: bordeaux({ url, token, fetch: (input, init) => served.fetch(new Request(input, init)) }) })
   const handle = asUser || !profile ? base : base.as(profile)
 
   try {
-    return result(await run(name, { handle }, args, request.signal))
+    return result(await run(name, handle, args, request.signal))
   } catch (error) {
-    if (error instanceof ToolError) return refusal(error.code, error.message, error.status)
-    if (error instanceof BoardError) return refusal(error.code, error.message, error.status)
+    if (error instanceof ToolError || error instanceof BoardError) return refusal(error.code, error.message, error.status)
     throw error
   }
 }
