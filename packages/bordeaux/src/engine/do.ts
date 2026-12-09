@@ -41,9 +41,11 @@ type Kept = (typeof KEPT)[number]
 
 /**
  * What a hosted team over its data limit can't do (spec 09, "Limits"): everything that adds to the
- * board, but deleting a message and canceling a schedule, which stop more coming.
+ * board, but deleting a message and canceling a schedule, which stop more coming. Of an inbox's
+ * methods, adding an item and following add to it; reading, marking, snoozing, removing, and
+ * unfollowing don't, though a read keeps a little bookkeeping.
  */
-const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource'])
+const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource', 'addInboxItem', 'follow'])
 
 /** How often a hosted board tells its team's directory what it stores, at most. */
 const REPORT_MS = 60_000

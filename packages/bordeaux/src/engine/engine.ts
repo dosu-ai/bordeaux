@@ -25,7 +25,7 @@ import type { MessageFilter, MessageTables, ThreadPosition } from '../upstream/s
 import { createTables, doDb } from './db.ts'
 import { createLogTables, DuplicateEventError, Log, registerSession, registerSessions, type NewEvent } from './log.ts'
 import { createInbox } from './inbox.ts'
-import { READER_PREFIXES, readerEvents, readerStore } from './readers.ts'
+import { READER_PREFIXES, readerEvents, readerSession, readerStore } from './readers.ts'
 import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, type AccessState } from './access.ts'
 import { attachmentNotFound, createFileTables, Files } from './files.ts'
 import { createdBy, emptySchedules, foldSchedules, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
@@ -1995,16 +1995,27 @@ export class BoardEngine {
     return this.inboxes.items(caller, query, still())
   }
 
-  /** What changed in the caller's inbox, waited for here: a board about to reload answers at once (spec 08, "Deploys"). */
+  /**
+   * What changed in the caller's inbox, waited for here. A board about to reload answers at once
+   * (spec 08, "Deploys"): with nothing, and the cursor it was given, without taking in what was
+   * posted, so the answer never waits on a backlog. The caller asks again on the new version.
+   */
   async inboxEvents(caller: Caller, query: In<'inboxEvents'>): Promise<Out<'inboxEvents'>> {
-    if (this.hurried.signal.aborted) return this.inboxes.events(caller, { ...query, wait: 0 }, still())
+    if (this.hurried.signal.aborted) return this.inboxAsIs(caller, query)
     try {
       return await this.inboxes.events(caller, query, this.hurried.signal)
     } catch (error) {
-      // Hurried while it took in what was posted: it looks once more, and doesn't wait.
       if (!this.hurried.signal.aborted) throw error
-      return this.inboxes.events(caller, { ...query, wait: 0 }, still())
+      return this.inboxAsIs(caller, query)
     }
+  }
+
+  /** An inbox's answer that changes nothing: no events, at the cursor asked for, or its head (as upstream `events` picks it). */
+  private inboxAsIs(caller: Caller, query: In<'inboxEvents'>): Out<'inboxEvents'> {
+    const end = this.log.head(readerSession(caller.actor.id))
+    const asked = query.after === undefined ? undefined : indexOf(query.after)
+    if (asked === null) throw badRequest(`${query.after} isn't a cursor of this inbox`, 'invalid_cursor')
+    return { events: [], cursor: ref(asked === undefined || asked > end ? end : asked) }
   }
 
   addInboxItem(caller: Caller, body: In<'addInboxItem'>): Promise<Out<'addInboxItem'>> {

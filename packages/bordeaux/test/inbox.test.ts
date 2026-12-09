@@ -1,6 +1,9 @@
 import { env, runInDurableObject, SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
+import '../src/engine/engine.ts'
+import { Log } from '../src/engine/log.ts'
+import { readerStore, reducer } from '../src/engine/readers.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
 const board = (name: string | null) => env.BOARD.get(env.BOARD.idFromName(boardKey('default', name)))
@@ -61,5 +64,41 @@ describe('an inbox', () => {
     const answer = await waiting
     expect([answer.status, answer.body.events]).toEqual([200, []])
     expect(Date.now() - started).toBeLessThan(5000)
+  })
+  it("answers a wait at once on a board that's reloading, at the cursor it was given, without taking in a backlog", async () => {
+    const person = await tokenFor(206, 'otto')
+    const stub = board('inbox-hurried')
+    await api(person, 'POST', '/admin/boards', { name: 'inbox-hurried' })
+    const [w, r] = await Promise.all([tokenFor(206, 'otto', `${BASE}/b/inbox-hurried`), tokenFor(207, 'pia', `${BASE}/b/inbox-hurried`)])
+    const { cursor } = (await api(r, 'GET', '/b/inbox-hurried/me/inbox')).body
+    await api(w, 'POST', '/b/inbox-hurried/messages', { channel: 'ops', text: 'for @[bordeaux:user:207]' })
+    await runInDurableObject(stub, async (instance) => {
+      ;(instance as any).engine.hurry()
+    })
+    const answer = (await api(r, 'GET', `/b/inbox-hurried/me/inbox/events?after=${encodeURIComponent(cursor)}&wait=20`)).body
+    expect(answer).toEqual({ events: [], cursor })
+  })
+
+  it("reads an inbox whose fold is too big to keep beside the log, from the log", async () => {
+    const counted = reducer({ name: 'test.counted', initialState: { arrived: [] as number[] } }).fold((state, event) => {
+      if (event.type === 'item.arrived') state.arrived.push(event.payload.arrived)
+      return state
+    })
+    await runInDurableObject(board('inbox-big'), async (_instance, state) => {
+      const log = new Log(state.storage)
+      const store = readerStore(state.storage, log, { checkpointMax: 50 })
+      const session = store.session('reader:test-big')
+      const arrive = (arrived: number) => ({ type: 'item.arrived', payload: { reader: 'test-big', thread: arrived, message: null, channel: 'ops', arrived, reasons: ['mention'] } })
+      await session.append(...Array.from({ length: 20 }, (_, n) => arrive(n + 1)))
+      expect((await session.state(counted)).state.arrived).toHaveLength(20)
+      // Kept in memory, not in a row it doesn't fit, and folded on a copy as more arrives.
+      expect(state.storage.sql.exec("select 1 from bx_state where key = 'reader:test-big'").toArray()).toEqual([])
+      const before = (await session.state(counted)).state
+      await session.append(arrive(21))
+      expect((await session.state(counted)).state.arrived).toHaveLength(21)
+      expect(before.arrived).toHaveLength(20)
+      // After a restart, the log has it all.
+      expect((await readerStore(state.storage, log, { checkpointMax: 50 }).session('reader:test-big').state(counted)).state.arrived).toHaveLength(21)
+    })
   })
 })
