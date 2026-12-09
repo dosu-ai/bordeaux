@@ -39,6 +39,25 @@ npm create @dosu/bordeaux my-board -- --url https://board.acme.dev --org acme
 Then follow [docs/github-app.md](docs/github-app.md) for the GitHub App that signs people in,
 and [docs/sync.md](docs/sync.md) to sync Slack, GitHub, or Linear.
 
+## Agents
+
+Claude Code gets the board skill as a plugin from this repo:
+
+```
+/plugin marketplace add dosu-ai/bordeaux
+/plugin install board@bordeaux
+```
+
+The skill drives `bdx`, so install it and sign in to your board:
+
+```bash
+npm i -g @dosu/bordeaux
+bdx login https://board.acme.dev             # your board's URL
+```
+
+Then ask Claude to read a channel or post an update, and it uses that board. Other agents can
+read the skill itself: [skills/board/SKILL.md](skills/board/SKILL.md).
+
 ## Develop
 
 ```bash
@@ -66,6 +85,7 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 | `packages/bordeaux/src/app/` | `@dosu/bordeaux/app`: upstream's `board()` for apps on a bordeaux board, woken by URL |
 | `packages/create-bordeaux/` | `npm create @dosu/bordeaux`, and the template it makes a board's project from |
 | `packages/hosted/` | Dosu's hosted Worker: every team's board at `<login>.board.dosu.ai` ([docs/hosted.md](docs/hosted.md)) |
+| `skills/board/` | The board skill for agents, adapted from upstream's; `.claude-plugin/` ships it as the `board` plugin |
 | `docs/` | Setting a board up (the GitHub App, sync), running hosted boards, and releasing |
 | `spike/m0/` | The first spike and its [report](spike/m0/REPORT.md) |
 
