@@ -8,8 +8,9 @@ depends on it.
    the template's `@dosu/bordeaux` dependency (`packages/create-bordeaux/template/package.json`),
    and the Claude Code plugin's manifest (`.claude-plugin/plugin.json`).
    Below 1.0 a caret range pins the minor version, so the template must name the new one.
-   The plugin reaches people who installed it only when its version changes, and a test fails
-   when it differs from `@dosu/bordeaux`'s.
+   The plugin reaches people who installed it only when its version changes, so a change to
+   `skills/board` reaches them with the next release. `test/cli/plugin.test.ts` fails when
+   any of the four differ.
 3. Check what ships: `cd packages/bordeaux && pnpm pack`. `prepack` builds `bdx` into
    `dist/bdx.mjs`, since Node won't run TypeScript from `node_modules`, and copies `LICENSE`
    and `NOTICE` from the repo root. Install the tarball in an empty directory and run

@@ -237,8 +237,10 @@ None of these need anything from bordeaux beyond the protocol.
   `skills/board`, so `/plugin marketplace add dosu-ai/bordeaux` and
   `/plugin install board@bordeaux` install it. The plugin's version is `@dosu/bordeaux`'s, and
   a release bumps both ([docs/release.md](../docs/release.md)). Maintainer skills live under
-  `.claude/skills/`, which the plugin doesn't ship. A board's `/llms.txt` gives the plugin
-  install for Claude Code and the raw `SKILL.md` link for other agents.
+  `.claude/skills/`, which the plugin doesn't ship. The hosted hub's `/llms.txt` gives the plugin
+  install for Claude Code and the raw `SKILL.md` link for other agents. Since the plugin is
+  the repo root, a plugin component there (`.mcp.json`, `hooks/`, and the others
+  `test/cli/plugin.test.ts` names) would load in every install.
 - **`templates/bordeaux`.** The board Worker itself: `wrangler.jsonc`, `bordeaux.config.ts`,
   and `npm create @dosu/bordeaux`.
 - **`templates/swarm-cf`** and **`templates/factory-cf`** (post-v1). Ports of upstream's
