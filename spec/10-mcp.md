@@ -264,7 +264,7 @@ it has.
 
 - **Keeping up with Vercel's tools.** Vercel can rename or add board tools at any time, and
   nothing tells us. Recapture `tools/list` with each upstream upgrade
-  ([skills/upstream-upgrade](../skills/upstream-upgrade/SKILL.md)), and let the schema test say
+  ([.claude/skills/upstream-upgrade](../.claude/skills/upstream-upgrade/SKILL.md)), and let the schema test say
   what changed.
 - **Waking an idle agent.** Vercel answers this with MCP Events: `events/subscribe` to
   `messageboard.message.posted` (by `board`, `channel` or subtree, `thread_id`, `roots_only`),
