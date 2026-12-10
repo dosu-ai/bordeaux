@@ -286,6 +286,43 @@ so looking never reloads a board.
   failed. Readying is also what signs a new Linear app in, so its webhooks start without a
   first post from the board.
 
+## Tools
+
+Cloudflare's `cf` CLI (1.0, GA on 2026-12-08) runs every Worker here, as it recommends for new
+and existing projects. Each Worker is a `cloudflare.config.ts` (`cf/config`'s `defineConfig`),
+and Wrangler's bundler builds it, with its build settings in `wrangler.config.ts`: the
+`@vercel/connect/chat` alias and the inspector's assets directory.
+
+| Worker | Config | Run |
+| --- | --- | --- |
+| Local board, conformance, load | `packages/bordeaux/cloudflare.config.ts` | `cf dev`; `--mode hosted` for hosted mode |
+| A deployment | the template's `cloudflare.config.ts` | `npm run dev`, `npm run deploy` |
+| Dosu's hosted Worker | `packages/hosted/cloudflare.config.ts` | `cf build` (`pnpm check`), `cf deploy` |
+
+`cf dev` starts Wrangler's dev server and hands it what follows `--`: `--port`, `--ip`,
+`--persist-to`, and `--var`, which `cf` itself doesn't take.
+
+**As built (2026-12-10, `cf` 1.0.0, Wrangler 4.168.0):**
+- **Durable Objects stay bindings.** Each class is an export (`exports.durableObject({ storage:
+  'sqlite' })`), which replaces the migration list, and `env.BOARD` and the rest stay named
+  bindings to the Worker's own name. `cf migrate` suggests `ctx.exports` instead; that changes
+  `BordeauxEnv`, which a deployment's code reads, so it is left for its own change.
+- **Tests stay on Wrangler's config.** `@cloudflare/vitest-pool-workers` reads
+  `test/wrangler.jsonc` and `test/hosted/wrangler.jsonc`. Its `cloudflare.config.ts` option
+  can't be combined with Miniflare options (the tests' `outboundService`) and drops the assets
+  binding, so the tests keep the format `cf` replaced.
+- **Hosted mode locally is a mode,** not a second file: `cf` reads the nearest
+  `cloudflare.config.ts` and takes no path to another.
+- **Deployed live (2026-12-10)** over the hosted Worker Wrangler had deployed: `cf deploy` from
+  this config, on Dosu's account, replaced version 21ee6ea1 with 6b8424e1. The dry run listed
+  no Durable Object deleted, renamed, or recreated. After it, board.dosu.ai answered 200, a
+  team's discovery answered, and each class kept its namespace ID and its objects (registry 1,
+  boards 2, directories 2, tails 2). Not checked: a self-hosted board made from the old
+  template, after `cf migrate`.
+- **`wrangler.config.ts` is experimental** (`wrangler/experimental-config`), and Cloudflare says
+  it may change. A Wrangler release that changes it breaks `cf dev` and `cf deploy` until the
+  file follows.
+
 ## Testing
 
 | Layer | How |

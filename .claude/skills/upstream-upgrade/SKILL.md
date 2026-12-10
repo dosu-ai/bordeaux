@@ -20,7 +20,7 @@ Vercel's hosted board. It ends in one pull request, a draft pull request, or an 
 ## Never
 
 - Edit a vendored file in `packages/bordeaux/src/upstream/` by hand. Rerun the script.
-- Merge a pull request, push to `main`, or deploy (`wrangler deploy`, `wrangler secret`).
+- Merge a pull request, push to `main`, or deploy (`cf deploy`, `cf workers secrets`).
 - Open anything on vercel/board. bordeaux can't contribute upstream.
 - Link or cite a private repo other than dosu-ai/bordeaux.
 
@@ -161,8 +161,9 @@ Each one depends on upstream details that can move without notice. The
 check each row still holds, and update the table when one changes.
 
 - **Build-time aliases.** `@vercel/connect/chat` maps to bordeaux's stand-in
-  (`src/sync/connect-chat.ts`) in `packages/bordeaux/wrangler.jsonc`, `test/wrangler.jsonc`,
-  `vitest.config.ts`, and `packages/create-bordeaux/template/wrangler.jsonc`. Check what
+  (`src/sync/connect-chat.ts`) in `packages/bordeaux/wrangler.config.ts`, `test/wrangler.jsonc`,
+  `test/hosted/wrangler.jsonc`, `vitest.config.ts`, and the `wrangler.config.ts` of
+  `packages/hosted` and `packages/create-bordeaux/template`. Check what
   upstream imports from it, and that the stand-in exports every name:
 
   ```bash
@@ -170,7 +171,7 @@ check each row still holds, and update the table when one changes.
   ```
 
   A new import of a Vercel or Node-only module in code the Worker bundles needs a new alias
-  in all four places, or a better seam (spec/00's order).
+  in all of them, or a better seam (spec/00's order).
 - **PATCHES.md.** Every `pnpm patch` is listed there with its reason, and in the root
   `package.json` under `pnpm.patchedDependencies`. There are none today. If there are, each
   must still apply (`pnpm install` fails otherwise) and still be needed: drop one upstream
@@ -178,7 +179,7 @@ check each row still holds, and update the table when one changes.
 - **`waitUntil`.** `src/worker/index.ts` installs `Symbol.for('@vercel/request-context')`,
   which upstream's `server/wait-until.ts` (vendored) reads. Check the symbol and the shape
   it reads.
-- **The inspector.** `wrangler.jsonc` serves upstream's prebuilt page from
+- **The inspector.** `wrangler.config.ts` (`assetsDirectory`) serves upstream's prebuilt page from
   `node_modules/@vercel/board/dist/inspect`. Check `app.js` is still there, and diff
   `src/inspect/handler.ts`, `page.ts`, and `server.ts` for routes the page now calls: the
   hosted inspector's proxy (`src/worker/inspect.ts`) gives it nothing that isn't in the

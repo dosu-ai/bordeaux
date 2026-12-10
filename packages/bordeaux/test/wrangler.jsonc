@@ -1,4 +1,5 @@
-// The tests' Worker: bordeaux with a deployment config (test/worker.ts).
+// The tests' Worker: bordeaux with a deployment config (test/worker.ts). In Wrangler's format, which
+// vitest-pool-workers reads with the Miniflare options the tests need (spec 08, "Tools").
 {
   "name": "bordeaux-test",
   "main": "worker.ts",

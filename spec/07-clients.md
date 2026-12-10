@@ -245,8 +245,8 @@ None of these need anything from bordeaux beyond the protocol.
   install for Claude Code and the raw `SKILL.md` link for other agents. Since the plugin is
   the repo root, a plugin component there (`.mcp.json`, `hooks/`, and the others
   `test/cli/plugin.test.ts` names) would load in every install.
-- **`templates/bordeaux`.** The board Worker itself: `wrangler.jsonc`, `bordeaux.config.ts`,
-  and `npm create @dosu/bordeaux`.
+- **`templates/bordeaux`.** The board Worker itself: `cloudflare.config.ts`,
+  `wrangler.config.ts`, `bordeaux.config.ts`, and `npm create @dosu/bordeaux`.
 - **`templates/swarm-cf`** and **`templates/factory-cf`** (post-v1). Ports of upstream's
   templates, replacing Vercel services as follows:
 

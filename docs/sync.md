@@ -38,7 +38,7 @@ export { default, BoardDO, DirectoryDO } from '@dosu/bordeaux/worker'
 The key (`slack`, `github`) names the webhook, `<board URL>/webhooks/<key>`. A helper whose
 secrets aren't all set returns `null` and logs which are missing: that sync is left out, and
 the boards work without it. The template's
-`wrangler.jsonc` already aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat`:
+`wrangler.config.ts` already aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat`:
 upstream's providers import it even when they're given their own adapter, and it's never
 called.
 
@@ -66,8 +66,8 @@ see what's synced.
 4. Install it to the workspace, then:
 
    ```bash
-   npx wrangler secret put SLACK_BOT_TOKEN       # xoxb-…, from OAuth & Permissions
-   npx wrangler secret put SLACK_SIGNING_SECRET  # from Basic Information
+   npx cf workers secrets update SLACK_BOT_TOKEN       # xoxb-…, from OAuth & Permissions
+   npx cf workers secrets update SLACK_SIGNING_SECRET  # from Basic Information
    ```
 
 5. Invite the app to each channel it syncs (`/invite @your-app`). It never joins on its own.
@@ -89,7 +89,7 @@ GitHub sync too. Add to it:
 4. Install it on the repos you map (as well as the org).
 
 ```bash
-npx wrangler secret put GITHUB_WEBHOOK_SECRET
+npx cf workers secrets update GITHUB_WEBHOOK_SECRET
 ```
 
 `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, and `GITHUB_INSTALLATION_ID` are already set for
@@ -115,9 +115,9 @@ under **Repository access**.
    signing secret, all from the app's page.
 
    ```bash
-   npx wrangler secret put LINEAR_CLIENT_ID
-   npx wrangler secret put LINEAR_CLIENT_SECRET   # or LINEAR_API_KEY
-   npx wrangler secret put LINEAR_WEBHOOK_SECRET
+   npx cf workers secrets update LINEAR_CLIENT_ID
+   npx cf workers secrets update LINEAR_CLIENT_SECRET   # or LINEAR_API_KEY
+   npx cf workers secrets update LINEAR_WEBHOOK_SECRET
    ```
 
 4. **Check it with `bdx health`.** Linear sends an app's webhooks only after the app has had
@@ -147,8 +147,8 @@ If step 1 doesn't happen:
 - Slack's Event Subscriptions page says whether it reached the URL.
 - If the webhook got through but nothing lands, check the channel mapping: an event from a
   channel the routing doesn't map is dropped silently.
-- `wrangler tail` drops events under load: it missed whole webhooks in the live check. Don't
-  read its silence as nothing happening.
+- `wrangler tail` dropped events under load: it missed whole webhooks in the live check.
+  Don't read a live tail's silence, `cf observability tail`'s included, as nothing happening.
 - `[bordeaux] @inbox:slack failed …` in the tail gives the reason when the board couldn't
   bring an event on.
 

@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true
   },
   "files": ["src/upstream/types/global-crypto.d.ts"],
-  "include": ["src", "test", "src/upstream/types"]
+  "include": ["src", "test", "src/upstream/types", "cloudflare.config.ts", "wrangler.config.ts"]
 }

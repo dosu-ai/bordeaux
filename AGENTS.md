@@ -22,7 +22,13 @@ pnpm --filter @dosu/bordeaux conformance --hosted   # ... against a hosted team 
 
 CI (`.github/workflows/ci.yml`) runs them all on every pull request, and requires every
 conformance group, `sync` included, self-hosted and hosted; run them before you push.
-Conformance starts a fresh `wrangler dev` per run and prints why each skipped check skipped.
+Conformance starts a fresh `cf dev` per run and prints why each skipped check skipped.
+
+Cloudflare's `cf` CLI runs every Worker here: `cf dev`, `cf build`, `cf deploy`. Each Worker is
+a `cloudflare.config.ts`, with Wrangler's bundler settings (the alias, the inspector's assets)
+beside it in `wrangler.config.ts`. `packages/bordeaux`'s has two modes: the default, a
+self-hosted board, and `--mode hosted`. `cf dev` hands what follows `--` to Wrangler's dev server
+(`cf dev -- --port 8790`). Spec 08's "Tools" says what stays on Wrangler.
 
 Tests run in workerd through `@cloudflare/vitest-pool-workers`, on `test/wrangler.jsonc`
 (main `test/worker.ts`, which calls `configure()` with `test/config.ts`). Hosted mode's run on
@@ -50,7 +56,7 @@ the earliest that works:
 
 1. a public seam (`Backend`, `authenticate`, your own Chat SDK adapters, `createApp()`);
 2. a build-time alias (`@vercel/connect/chat` → `@dosu/bordeaux/connect-chat`), set in every
-   `wrangler.jsonc` and in `vitest.config.ts`;
+   `wrangler.config.ts`, `test/wrangler.jsonc`, and `vitest.config.ts`;
 3. a pure module copied byte for byte into `src/upstream/` by `pnpm vendor <checkout>`;
 4. re-hosting a prebuilt asset (the inspector's `app.js`, from Static Assets);
 5. our own code around upstream's (`bdx`, `@dosu/bordeaux/app`, the hosted inspector);
@@ -184,14 +190,14 @@ Worker → upstream `board()` → `durable()` backend → the board's Durable Ob
 - **Folds mutate in place.** Never share a fold's state object outside the fold.
 - **Provenance is server-authored.** `by`, `mentions`, `origin`, and sync fields are never
   read from a request body.
-- **Secrets never pass through a model.** Secrets go to `wrangler secret put` by a prompt the
+- **Secrets never pass through a model.** Secrets go to `cf workers secrets update` by a prompt the
   person types into, or straight from one API's answer into it, never printed, never typed
   into a form for them. Test values live in `test/wrangler.jsonc`, marked as test values.
 
 ## a live board
 
 `packages/bordeaux/deploy/` is gitignored: a personal test deployment of this checkout
-(`npx wrangler deploy -c deploy/test/wrangler.jsonc`), wired to real Slack, GitHub, and
+(`cd deploy/test && npx cf deploy`, from its own `cloudflare.config.ts`), wired to real Slack, GitHub, and
 Linear apps. [docs/sync.md](./docs/sync.md) has the setup and the last live run. What it
 taught:
 
@@ -200,12 +206,12 @@ taught:
   resets itself once a newer Worker version calls it and it's idle (spec 08, "Deploys"). A
   deployment without the `version_metadata` binding doesn't: close those clients, then
   check, before concluding a fix or a new secret didn't work.
-- **`wrangler tail` drops events**, whole webhooks and DO calls included: its silence proves
-  nothing. Record what you need where you can read it back, such as R2, `bdx health` (queues,
+- **A live tail drops events**: `wrangler tail` lost whole webhooks and DO calls, and
+  `cf observability tail` is no better proven. Its silence proves nothing. Record what you need where you can read it back, such as R2, `bdx health` (queues,
   the latest failure, sync), `bdx dead-letters` (what the queues gave up on, `--retry <id>`),
   or the DO's `ownFailures()` (its last 50 failures), and remove your own instrumentation
   afterwards.
-- **A secret check right after `wrangler secret put`** can still hit the old version. Wait a
+- **A secret check right after setting a secret** can still hit the old version. Wait a
   few seconds and check again before asking anyone to re-enter it.
 - **Platforms have their own preconditions:** Linear sends an app's webhooks only after the
   app's first token; GitHub App manifests can't enable device flow; an App's repository

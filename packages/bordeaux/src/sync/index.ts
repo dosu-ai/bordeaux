@@ -4,7 +4,7 @@
 //
 //   configure((env) => ({ sync: { slack: slackSync(env, channels({ '#ops': 'ops' })) } }))
 //
-// A deployment aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat` in wrangler.jsonc:
+// A deployment aliases `@vercel/connect/chat` to `@dosu/bordeaux/connect-chat` in wrangler.config.ts:
 // upstream's providers import it even when they're given their own adapter.
 import { createGitHubAdapter } from '@chat-adapter/github'
 import { createLinearAdapter } from '@chat-adapter/linear'
@@ -24,7 +24,7 @@ export { repos } from '@vercel/board/sync-github'
 export { teams } from '@vercel/board/sync-linear'
 export { into, mirror, type PersonOf } from '@vercel/board/sync'
 
-/** The secrets each platform reads, by name (`wrangler secret put <name>`). */
+/** The secrets each platform reads, by name (`cf workers secrets update <name>`). */
 export type SyncSecrets = {
   SLACK_BOT_TOKEN?: string
   SLACK_SIGNING_SECRET?: string
@@ -43,7 +43,7 @@ type Env = BordeauxEnv & SyncSecrets
 function need(env: Env, platform: string, ...names: (keyof Env)[]): string[] | null {
   const missing = names.filter((name) => !env[name])
   if (missing.length === 0) return names.map((name) => env[name] as string)
-  console.error(`[bordeaux] ${platform} sync is off: it needs ${missing.join(', ')}; set ${missing.length > 1 ? 'them' : 'it'} with wrangler secret put`)
+  console.error(`[bordeaux] ${platform} sync is off: it needs ${missing.join(', ')}; set ${missing.length > 1 ? 'them' : 'it'} with cf workers secrets update`)
   return null
 }
 

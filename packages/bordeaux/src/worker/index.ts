@@ -98,7 +98,7 @@ export default {
   },
 
   /**
-   * A cron (`triggers.crons` in wrangler.jsonc): retention daily at GC_CRON, else a sync check.
+   * A cron (`triggers.scheduled` in cloudflare.config.ts): retention daily at GC_CRON, else a sync check.
    * Hosted, the daily cron puts each team on the Queue, and there's no sync to check yet.
    */
   async scheduled(controller: ScheduledController, env: BordeauxEnv): Promise<void> {

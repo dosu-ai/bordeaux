@@ -1,4 +1,5 @@
 // The hosted tests' Worker (spec 09): every team on one Worker, found by host in the registry.
+// In Wrangler's format, for vitest-pool-workers (spec 08, "Tools").
 {
   "name": "bordeaux-hosted-test",
   "main": "worker.ts",
