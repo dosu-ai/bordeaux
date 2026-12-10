@@ -7,7 +7,8 @@ import type { BordeauxEnv } from './env.ts'
 import { membershipOf } from './github-app.ts'
 import { takesAudience } from './boards.ts'
 import { mcpAudience, type Team } from './team.ts'
-import { CORS, oauth, oauthError, redeem } from './oauth.ts'
+import { oauth, oauthError, redeem } from './oauth.ts'
+import { CORS } from './web.ts'
 
 /** How long an access token lasts: the most `vb` and agents hold one before asking for another. */
 export const ACCESS_TTL = 12 * 3600
@@ -67,8 +68,7 @@ export async function tokensFor(env: BordeauxEnv, team: Team, session: Session, 
   const dir = directory(env, team)
   // A token for the MCP server lasts an hour: a client renews it, and it reaches every board (spec 10).
   const ttl = audience === mcpAudience(team) ? MCP_TTL : ACCESS_TTL
-  // An MCP client's page may call the MCP server from its own origin (spec 10, "Origin").
-  const claims = { ...personClaims(`user:${session.id}`, session.login, session.owner), ...(session.origin ? { client_origin: session.origin } : {}) }
+  const claims = personClaims(`user:${session.id}`, session.login, session.owner)
   const { token, expiresAt } = await dir.mint(claims, ttl, team.url, audience)
   const refresh = await dir.startSession(session)
   await dir.setOwner(personId(session.id), session.owner, session.expiresAt)

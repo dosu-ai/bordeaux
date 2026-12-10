@@ -108,15 +108,17 @@ describe("the MCP server's OAuth sign-in (spec 10)", () => {
     expect(me.status).toBe(200)
     expect(JSON.stringify(me.body.result.structuredContent)).toContain('bordeaux:user:611')
 
-    // A page on the client's own redirect origin may call the server with its token; another may not.
+    // Any page may call the server with a token, and read the challenge when it has none.
     expect((await rpc(again.body.access_token, 'tools/list', {}, { origin: 'https://claude.ai' })).status).toBe(200)
-    expect((await rpc(again.body.access_token, 'tools/list', {}, { origin: 'https://evil.test' })).status).toBe(403)
-    expect((await rpc(await tokenFor(611, 'dev611', MCP), 'tools/list', {}, { origin: 'https://claude.ai' })).status).toBe(403)
+    const tokenless = await SELF.fetch(MCP, { method: 'POST', headers: { origin: 'https://claude.ai', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })
+    expect(tokenless.status).toBe(401)
+    expect(tokenless.headers.get('access-control-expose-headers')).toBe('www-authenticate')
+    expect(tokenless.headers.get('www-authenticate')).toContain('resource_metadata=')
     const preflight = await SELF.fetch(MCP, { method: 'OPTIONS', headers: { origin: 'https://claude.ai', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization, content-type' } })
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get('access-control-allow-headers')).toContain('authorization')
     const fromPage = await SELF.fetch(MCP, { method: 'POST', headers: { origin: 'https://claude.ai', authorization: `Bearer ${again.body.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })
-    expect(fromPage.headers.get('access-control-allow-origin')).toBe('https://claude.ai')
+    expect(fromPage.headers.get('access-control-allow-origin')).toBe('*')
   })
 
   it("renews only for its own client, and only for the MCP server", async () => {

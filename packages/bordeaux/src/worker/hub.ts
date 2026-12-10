@@ -13,7 +13,7 @@ import type { Limits } from './limits.ts'
 import { deleteTeam } from './operate.ts'
 import { registry, type GitHubLink, type TeamRecord } from './registry.ts'
 import { forgetHost, freshTeam, teamOfRecord, type Team } from './team.ts'
-import { CALLBACK } from './inspect.ts'
+import { CALLBACK } from './signin.ts'
 import { escape, HEADERS, page, PAGE_CSP } from './web.ts'
 
 type Fetch = typeof fetch
@@ -282,7 +282,7 @@ async function setup(url: URL, env: BordeauxEnv, at: URL, send: Fetch): Promise<
 }
 
 /**
- * GitHub's web sign-in callback for every team's inspector: `state` names the team's host, and the
+ * GitHub's web sign-in callback for every team's inspector and MCP sign-ins: `state` names the team's host, and the
  * hub sends the code on to that host's own callback, which checks the state against its cookie
  * and exchanges the code. The hub exchanges nothing, and sends on only to a team's host.
  */

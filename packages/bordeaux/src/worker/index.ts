@@ -13,8 +13,9 @@ import { hub } from './hub.ts'
 import { devSignIn } from './dev.ts'
 import { fanOut, tend } from './operate.ts'
 
-import { inspect } from './inspect.ts'
-import { metadata } from './oauth.ts'
+import { inspect, inspectSignedIn } from './inspect.ts'
+import { mcpSignedIn, metadata } from './oauth.ts'
+import { CALLBACK, signInCallback } from './signin.ts'
 import { MCP, mcp } from '../mcp/index.ts'
 import { collectAll, GC_CRON, scheduledCheck } from './health.ts'
 export { BoardDO } from '../engine/do.ts'
@@ -71,6 +72,12 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
     return boardOf(env, team, name).fetch(request)
   }
   if (pathname.startsWith(UPLOADS)) return putUpload(request, env, team, null, pathname.slice(UPLOADS.length))
+  // GitHub's one way back, for every flow that signs a person in with it.
+  if (pathname === CALLBACK && request.method === 'GET') {
+    const signed = await signInCallback(request, env, team)
+    if (signed instanceof Response) return signed
+    return signed.flow.flow === 'mcp' ? mcpSignedIn(env, team, signed.flow.asked, signed) : inspectSignedIn(env, team, signed.flow.board, signed)
+  }
   if (pathname === '/inspect' || pathname.startsWith('/inspect/')) {
     const board = boardOf(env, team, null)
     return inspect(request, env, { team, name: null, url: team.url, base: '/inspect', fetch: (asked) => board.fetch(asked) })

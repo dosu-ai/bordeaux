@@ -5,6 +5,17 @@ import type { Team } from './team.ts'
 
 /** Every answer a browser reads: never cached, never sniffed, never sent on as a Referer. */
 export const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
+/**
+ * CORS for the routes a bearer token or nothing at all authorizes (`/mcp`, `/auth/token`,
+ * registration, discovery): any page may call them, since no cookie rides with them (spec 10, "Origin").
+ */
+export const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, x-board-profile',
+  'access-control-expose-headers': 'www-authenticate',
+  'access-control-max-age': '600',
+}
 /** A page of our own: inline style, nothing else, never framed. */
 export const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
 

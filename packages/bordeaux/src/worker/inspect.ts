@@ -8,11 +8,11 @@
 import { ATTACHMENT_BYTES_MAX } from '../upstream/contract/schemas.ts'
 import { CSP, relative, shell } from '../upstream/inspect/shell.ts'
 import { directory } from './auth.ts'
-import { member, renewed, tokensFor, REFRESH_TTL_MS } from './broker.ts'
+import { renewed, tokensFor, REFRESH_TTL_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
+import { startSignIn, type SignedIn } from './signin.ts'
 import type { Team } from './team.ts'
-import { mcpCallback } from './oauth.ts'
-import { cookie, cookies, devPeople, HEADERS, randomHex } from './web.ts'
+import { cookie, cookies, devPeople, HEADERS } from './web.ts'
 
 /** The page's credential for its proxy: no secret, a header no other site's page can send without asking first (upstream's). */
 const TOKEN = 'page'
@@ -20,25 +20,13 @@ const TOKEN = 'page'
 const BODY_MAX = 1024 * 1024
 /** How long before its access token expires the proxy renews it. */
 const RENEW_MS = 10 * 60 * 1000
-/** Where GitHub sends a person back to: one URL for every board, which the App names as its callback. */
-export const CALLBACK = '/inspect/callback'
-
-/**
- * Where GitHub sends this team's people back to, and the `state` it carries. Hosted, every team
- * shares the hub's callback (an App lists at most 10), so `state` names the team's host for the
- * hub to send them on to (spec 09, "Signing in").
- */
-export function returnOf(env: BordeauxEnv, team: Team, state: string): { redirect: string; state: string } {
-  if (!env.BORDEAUX_HOSTED_URL) return { redirect: `${team.url}${CALLBACK}`, state }
-  return { redirect: `${new URL(env.BORDEAUX_HOSTED_URL).origin}${CALLBACK}`, state: `${new URL(team.url).host}.${state}` }
-}
-
 const ACCESS_COOKIE = 'bx_inspect'
 const REFRESH_COOKIE = 'bx_inspect_refresh'
-const STATE_COOKIE = 'bx_inspect_state'
 
-const text = (status: number, body: string, headers: HeadersInit = {}) =>
-  new Response(body, { status, headers: { ...HEADERS, 'content-type': 'text/plain; charset=utf-8', ...headers } })
+const text = (status: number, body: string, headers: Headers = new Headers()) => {
+  for (const [name, value] of Object.entries({ ...HEADERS, 'content-type': 'text/plain; charset=utf-8' })) headers.set(name, value)
+  return new Response(body, { status, headers })
+}
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: HEADERS })
 
 /** A board as the inspector serves it: where its page is, the URL its tokens name, and what answers its API. */
@@ -48,7 +36,6 @@ export async function inspect(request: Request, env: BordeauxEnv, board: Inspect
   const url = new URL(request.url)
   const at = url.pathname.slice(board.base.length) || '/'
   if (at === '/board' || at.startsWith('/board/')) return proxy(request, env, board, at.slice('/board'.length) || '/', url.search)
-  if (board.name === null && url.pathname === CALLBACK) return (await mcpCallback(request, env, board.team)) ?? callback(request, env, board.team)
   if (at === '/login') return login(request, env, board)
   if (at === '/logout') return logout(request, env, board)
   if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'method not allowed')
@@ -117,60 +104,19 @@ async function login(request: Request, env: BordeauxEnv, board: InspectedBoard):
     headers.set('location', home)
     return new Response(null, { status: 302, headers })
   }
-  const state = randomHex(16)
-  const authorize = githubAuthorizeUrl(env, board.team, state)
-  if (!authorize) return text(501, 'this board has no GitHub App to sign in to its inspector with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
-  const headers = new Headers({ location: authorize, ...HEADERS })
-  // Which board to come back to rides with the state, which only this browser has.
-  headers.append('set-cookie', cookie(board.team, STATE_COOKIE, `${state}.${board.name ?? ''}`, CALLBACK, 600))
-  return new Response(null, { status: 302, headers })
+  const github = await startSignIn(env, board.team, { flow: 'inspect', board: board.name })
+  return github ?? text(501, 'this board has no GitHub App to sign in to its inspector with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
 }
 
-/** GitHub's redirect back: the code becomes a GitHub token, used once to check membership, then the board's tokens. */
-async function callback(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
-  const url = new URL(request.url)
-  // The state is hex, so the first dot ends it: a board's name may have dots of its own.
-  const kept = cookies(request)[STATE_COOKIE] ?? ''
-  const dot = kept.indexOf('.')
-  const [state, name] = dot === -1 ? [kept, ''] : [kept.slice(0, dot), kept.slice(dot + 1)]
-  const back = returnOf(env, team, state ?? '')
-  if (!state || back.state !== url.searchParams.get('state')) return text(400, 'that sign-in has expired or came from somewhere else: open the inspector again')
-  const code = url.searchParams.get('code')
-  if (!code) return text(400, `GitHub didn't sign you in: ${url.searchParams.get('error_description') ?? url.searchParams.get('error') ?? 'no code'}`)
-  const signed = await githubWebSignIn(env, team, code)
-  if ('error' in signed) return text(signed.status, signed.error)
-  const who = await member(fetch, team, signed.token)
-  if (who instanceof Response) return text(who.status, ((await who.json()) as { error_description: string }).error_description)
-  const base = name ? `/b/${name}/inspect` : '/inspect'
-  const boardUrl = name ? `${team.url}/b/${name}` : team.url
-  const tokens = await tokensFor(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, boardUrl)
+/** The person signed in with GitHub for the inspector of `board` (null: the default board's): its tokens, and its page. */
+export async function inspectSignedIn(env: BordeauxEnv, team: Team, board: string | null, signed: SignedIn): Promise<Response> {
+  if ('error' in signed) return text(signed.status, signed.error, signed.headers)
+  const base = board ? `/b/${board}/inspect` : '/inspect'
+  const tokens = await tokensFor(env, team, { ...signed.who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, board ? `${team.url}/b/${board}` : team.url)
   const headers = sessionCookies(team, base, tokens)
-  headers.append('set-cookie', cookie(team, STATE_COOKIE, '', CALLBACK, 0))
+  for (const set of signed.headers.getSetCookie()) headers.append('set-cookie', set)
   headers.set('location', `${base}/`)
   return new Response(null, { status: 302, headers })
-}
-
-/** Where to send a person to sign in with GitHub's web flow, back to this team with `state`, or null for a board with no GitHub App. */
-export function githubAuthorizeUrl(env: BordeauxEnv, team: Team, state: string): string | null {
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return null
-  const back = returnOf(env, team, state)
-  const url = new URL('https://github.com/login/oauth/authorize')
-  url.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
-  url.searchParams.set('redirect_uri', back.redirect)
-  url.searchParams.set('state', back.state)
-  return url.toString()
-}
-
-/** A code from GitHub's web flow, back at this team's callback, as a GitHub token: used once, to check membership, and never kept. */
-export async function githubWebSignIn(env: BordeauxEnv, team: Team, code: string): Promise<{ token: string } | { error: string; status: number }> {
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return { error: 'this board has no GitHub App to sign in with', status: 501 }
-  const exchanged = await fetch('https://github.com/login/oauth/access_token', {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: returnOf(env, team, '').redirect }),
-  })
-  const answer = (await exchanged.json().catch(() => ({}))) as { access_token?: string; error_description?: string }
-  return answer.access_token ? { token: answer.access_token } : { error: `GitHub gave no token: ${answer.error_description ?? exchanged.status}`, status: 400 }
 }
 
 /** Signing out: a POST from this page only, so another site can't sign anyone out. A GET shows the button. */

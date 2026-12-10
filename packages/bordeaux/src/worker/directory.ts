@@ -22,8 +22,8 @@ export const DESTROYED = 'bordeaux: destroyed'
  */
 export type SyncRow = { provider: string; external: string; channel: string; direction: 'into' | 'mirror'; by: string; created_at: string }
 
-/** A person's sign-in, as a refresh token keeps it: an MCP client's names the client, and the origin of its HTTPS redirect, which may call the MCP server. */
-export type Session = { id: string; login: string; owner: boolean; checkedAt: number; expiresAt: number; client?: string; origin?: string }
+/** A person's sign-in, as a refresh token keeps it: an MCP client's names the client. */
+export type Session = { id: string; login: string; owner: boolean; checkedAt: number; expiresAt: number; client?: string }
 
 /** How long a registered OAuth client is kept once unused (spec 10). */
 const CLIENT_IDLE_MS = 30 * 24 * 3600 * 1000
