@@ -317,6 +317,9 @@ and Wrangler's bundler builds it, with its build settings in `wrangler.config.ts
   board). `cf build` writes the bindings, routes, triggers, and exports the Wrangler configs
   had. `cf migrate` says it keeps the Worker's name, bindings, resource IDs, routes, and
   triggers.
+- **`wrangler.config.ts` is experimental** (`wrangler/experimental-config`), and Cloudflare says
+  it may change. A Wrangler release that changes it breaks `cf dev` and `cf deploy` until the
+  file follows.
 
 ## Testing
 

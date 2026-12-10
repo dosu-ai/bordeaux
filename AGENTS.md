@@ -28,7 +28,7 @@ Cloudflare's `cf` CLI runs every Worker here: `cf dev`, `cf build`, `cf deploy`.
 a `cloudflare.config.ts`, with Wrangler's bundler settings (the alias, the inspector's assets)
 beside it in `wrangler.config.ts`. `packages/bordeaux`'s has two modes: the default, a
 self-hosted board, and `--mode hosted`. `cf dev` hands what follows `--` to Wrangler's dev server
-(`cf dev -- --port 8790 --var BORDEAUX_DEV:1`). Spec 08's "Tools" says what stays on Wrangler.
+(`cf dev -- --port 8790`). Spec 08's "Tools" says what stays on Wrangler.
 
 Tests run in workerd through `@cloudflare/vitest-pool-workers`, on `test/wrangler.jsonc`
 (main `test/worker.ts`, which calls `configure()` with `test/config.ts`). Hosted mode's run on

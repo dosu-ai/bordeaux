@@ -3,6 +3,8 @@
 import { defineWranglerConfig } from 'wrangler/experimental-config'
 
 export default defineWranglerConfig({
+  // `cf` writes the Worker's types to .cloudflare/types; tsc uses @cloudflare/workers-types.
+  types: { generate: false },
   // Upstream's Slack, GitHub, and Linear sync import Vercel Connect even when given their own
   // adapter: bordeaux's stand-in is never called (spec 06, Q7).
   alias: { '@vercel/connect/chat': '@dosu/bordeaux/connect-chat' },

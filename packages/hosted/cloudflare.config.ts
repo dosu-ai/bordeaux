@@ -9,7 +9,7 @@
 import { bindings, defineConfig, exports, triggers } from 'cf/config'
 
 const name = 'bordeaux-hosted'
-const object = <T extends string>(exportName: T) => bindings.durableObject({ worker: name, exportName })
+const object = (exportName: string) => bindings.durableObject({ worker: name, exportName })
 
 export default defineConfig({
   worker: {
@@ -77,7 +77,7 @@ export default defineConfig({
       BORDEAUX_LIMIT_FILE_BYTES: bindings.text('5000000000'),
       BORDEAUX_LIMIT_WATCHERS: bindings.text('50'),
     },
-    // The Durable Object classes this Worker exports, all on SQLite storage (its migration v1).
+    // The Durable Object classes this Worker exports, all on SQLite storage.
     exports: {
       BoardDO: exports.durableObject({ storage: 'sqlite' }),
       DirectoryDO: exports.durableObject({ storage: 'sqlite' }),

@@ -12,12 +12,10 @@
 // seeding posts thousands of messages to it.
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { freePort, root, startDev } from './dev.mjs'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const arg = (name, fallback) => {
   const at = process.argv.indexOf(name)
   return at === -1 ? fallback : process.argv[at + 1]
@@ -29,30 +27,14 @@ const CHANNELS = 10
 // About 1 KB, as upstream's benchmark messages are.
 const TEXT = 'lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(18)
 
-const freePort = () =>
-  new Promise((done) => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
-      server.close(() => done(port))
-    })
-  })
-
 const deployed = arg('--url', null)?.replace(/\/+$/, '') ?? null
 if (deployed && !process.env.BOARD_TOKEN) throw new Error('--url needs BOARD_TOKEN: a token for that board')
 const port = deployed ? 0 : await freePort()
 const url = deployed ?? `http://127.0.0.1:${port}`
 const state = deployed ? null : mkdtempSync(join(tmpdir(), 'bordeaux-load-'))
-const dev = deployed
-  ? null
-  : spawn('npx', ['cf', 'dev', '--', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--var', `BORDEAUX_URL:${url}`, '--var', 'BORDEAUX_DEV:1'], {
-      cwd: root,
-      env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CF_SEND_TELEMETRY: 'false' },
-      stdio: ['ignore', 'ignore', 'inherit'],
-      // Its own process group: `cf dev` starts Wrangler, which starts workerd, and stop() ends them all.
-      detached: true,
-    })
+const board = deployed ? null : startDev({ port, state, vars: { BORDEAUX_URL: url } })
 const stop = () => {
-  if (dev) process.kill(-dev.pid, 'SIGTERM')
+  board?.stop()
   if (state) rmSync(state, { recursive: true, force: true })
 }
 process.on('exit', stop)

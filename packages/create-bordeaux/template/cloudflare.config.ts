@@ -4,7 +4,7 @@
 import { bindings, defineConfig, exports, triggers } from 'cf/config'
 
 const name = '{{name}}'
-const object = <T extends string>(exportName: T) => bindings.durableObject({ worker: name, exportName })
+const object = (exportName: string) => bindings.durableObject({ worker: name, exportName })
 
 export default defineConfig({
   worker: {
@@ -30,7 +30,7 @@ export default defineConfig({
       // This version's ID and upload time: a board's Durable Object reloads when a newer one calls
       // it, so a deploy reaches a board a client keeps busy (spec 08, "Deploys").
       CF_VERSION_METADATA: bindings.versionMetadata(),
-      FILES: bindings.r2({ name: '{{name}}-files' }),
+      FILES: bindings.r2({ name: `${name}-files` }),
       // The board's public URL: every token is made out to it, so it must be the one people use.
       BORDEAUX_URL: bindings.text('{{url}}'),
       // The GitHub org whose members are the board's people. Its owners are board owners.

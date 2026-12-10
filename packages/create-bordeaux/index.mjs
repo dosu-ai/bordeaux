@@ -55,6 +55,7 @@ console.log(`
   npx cf auth login
   npx cf r2 buckets create --name ${name}-files
   npm run deploy
-  npx cf workers secrets update GITHUB_APP_ID    # and GITHUB_PRIVATE_KEY, GITHUB_INSTALLATION_ID
+  npx cf workers secrets update GITHUB_APP_ID    # and GITHUB_INSTALLATION_ID
+  npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < ${name}.private-key.pem
   npx bdx login ${url}
 ${org ? '' : '\nSet BORDEAUX_GITHUB_ORG in cloudflare.config.ts: no one can sign in without it.\n'}${clientId ? '' : 'Set GITHUB_CLIENT_ID in cloudflare.config.ts once you have the GitHub App (docs/github-app.md).\n'}`)

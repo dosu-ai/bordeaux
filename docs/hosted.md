@@ -105,7 +105,8 @@ npx cf workers secrets update GITHUB_WEBHOOK_SECRET
 ```
 
 Each `secrets update` without a pipe asks for its value and masks it as you type. It sets a
-secret on a Worker that exists, so on a new account deploy once (step 4) before this. Wrangler
+secret on a Worker that exists, so on a new account deploy once (step 4) before this; until the secrets are in, the hub
+answers sign-ins and webhooks with errors. Wrangler
 offered to make an empty Worker here; whether `cf` does was not checked. Delete the `.pem` once
 it's in.
 
