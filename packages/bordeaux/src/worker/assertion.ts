@@ -6,7 +6,7 @@
 // that address for them at a sign-in to this team (`linkEmails`).
 import { createRemoteJWKSet, decodeJwt, errors, jwtVerify, type JWTPayload } from 'jose'
 import { readCapped } from '../upstream/server/routing.ts'
-import { directory } from './auth.ts'
+import { directory, personId } from './auth.ts'
 import { accessFor, MCP_TTL, renewed } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import { Lru } from './lru.ts'
@@ -72,7 +72,8 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
   if (!body.assertion || !body.client_id) return oauthError(400, 'invalid_request', 'assertion and client_id are required')
   const audience = mcpAudience(team)
   const ours = resourceOf(audience)
-  if (body.resource !== undefined && resourceOf(body.resource) !== ours) return oauthError(400, 'invalid_target', `resource: this server signs in to ${audience} only`)
+  for (const [name, value] of [['resource', body.resource], ['audience', body.audience]] as const)
+    if (value !== undefined && resourceOf(value) !== ours) return oauthError(400, 'invalid_target', `${name}: this server signs in to ${audience} only`)
 
   let unverified: JWTPayload
   try {
@@ -128,7 +129,11 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
     if (error === 'access_denied') await dir.unlink(link.id)
     return error === 'access_denied' ? denied(error_description) : invalid(error_description)
   }
-  if (now.checkedAt !== link.checkedAt) await dir.checkedLink(link.id, now.owner, now.checkedAt)
+  if (now.checkedAt !== link.checkedAt) {
+    await dir.checkedLink(link.id, now.owner, now.checkedAt)
+    // A demotion holds at once, even for an assertion refused below: the person's tokens lose the owner's reach.
+    if (!now.owner) await dir.setOwner(personId(link.id), false, 0)
+  }
   // 9. Replay: each jti once, until it can't verify any more. Last, so a refused one isn't spent.
   if (!(await dir.firstUse(`${iss} ${String(claims.jti)}`, (Number(claims.exp) + SKEW_S) * 1000))) return invalid('that assertion was already used')
 

@@ -1,5 +1,5 @@
 import { env, SELF } from 'cloudflare:test'
-import { importJWK, SignJWT, type JWTPayload } from 'jose'
+import { decodeJwt, importJWK, SignJWT, type JWTPayload } from 'jose'
 import { describe, expect, it } from 'vitest'
 import { directory } from '../src/worker/auth.ts'
 import { broker, RECHECK_MS } from '../src/worker/broker.ts'
@@ -64,34 +64,42 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
     expect(withoutResource.status).toBe(200)
     // Any address GitHub verified for them, in any letter case.
     expect((await exchange(await assertion({ email: 'ADA@home.test' }))).status).toBe(200)
+    // The MCP server's URL as RFC 8707 compares it, trailing slash and all; never another board's.
+    expect((await exchange(await assertion(), { resource: `${MCP}/` })).status).toBe(200)
+    expect((await exchange(await assertion(), { audience: BASE })).body.error).toBe('invalid_target')
   })
 
   it("finds a member by the addresses GitHub verified for them when they signed in, and only those", async () => {
     await setUp()
     // GitHub, faked at the process boundary: a member signing in with the device flow (`bdx login`).
-    const github = (emails: Response) =>
+    const github = (emails: Response, role: string) =>
       (async (input: RequestInfo | URL) => {
         const url = String(input instanceof Request ? input.url : input)
         if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'gho_secret' })
         if (url === 'https://api.github.com/user') return Response.json({ id: 803, login: 'cleo' })
-        if (url === 'https://api.github.com/user/memberships/orgs/acme') return Response.json({ state: 'active', role: 'member' })
+        if (url === 'https://api.github.com/user/memberships/orgs/acme') return Response.json({ state: 'active', role })
         if (url === 'https://api.github.com/user/emails?per_page=100&page=1') return emails
         if (url === 'https://api.github.com/user/emails?per_page=100&page=2') return Response.json([{ email: 'cleo@page2.test', verified: true }])
         return new Response('unexpected', { status: 500 })
       }) as typeof fetch
-    const signIn = (emails: Response) =>
-      broker(new Request(`${BASE}/auth/token`, { method: 'POST', body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: 'dc' }) }), env, envTeam(env), github(emails))
+    const signIn = (emails: Response, role = 'member') =>
+      broker(new Request(`${BASE}/auth/token`, { method: 'POST', body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: 'dc' }) }), env, envTeam(env), github(emails, role))
 
     // A full first page sends the board on to the next.
     const listed = [{ email: 'cleo@acme.dev', verified: true, primary: true }, { email: 'cleo@unverified.test', verified: false, primary: false }, ...Array.from({ length: 98 }, (_, at) => ({ email: `cleo+${at}@acme.dev`, verified: false }))]
-    expect((await signIn(Response.json(listed))).status).toBe(200)
-    expect((await exchange(await assertion({ email: 'cleo@acme.dev' }))).status).toBe(200)
+    // Signed in first as an org owner, then again as a member.
+    expect((await signIn(Response.json(listed), 'admin')).status).toBe(200)
+    const asOwner = await exchange(await assertion({ email: 'cleo@acme.dev' }))
+    expect(decodeJwt(asOwner.body.access_token).owner).toBe(true)
     expect((await exchange(await assertion({ email: 'cleo@page2.test' }))).status).toBe(200)
     expect((await exchange(await assertion({ email: 'cleo@unverified.test' }))).body.error).toBe('access_denied')
 
     // An App without the "Email addresses" permission still signs people in, and keeps what it had.
     expect((await signIn(Response.json({ message: 'Resource not accessible by integration' }, { status: 403 }))).status).toBe(200)
-    expect((await exchange(await assertion({ email: 'cleo@acme.dev' }))).status).toBe(200)
+    const kept = await exchange(await assertion({ email: 'cleo@acme.dev' }))
+    expect(kept.status).toBe(200)
+    // What that sign-in found holds for the kept addresses: no longer an owner.
+    expect(decodeJwt(kept.body.access_token).owner).toBeUndefined()
   })
 
   it('takes each assertion once', async () => {

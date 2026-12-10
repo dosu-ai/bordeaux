@@ -14,12 +14,13 @@ export async function devSignIn(request: Request, env: BordeauxEnv, team: Team):
   if (!/^\d+$/.test(id)) return Response.json({ error: { code: 'invalid_request', message: 'id: a GitHub user ID' } }, { status: 400 })
   if (body.audience !== undefined && !takesAudience(team, body.audience)) return Response.json({ error: { code: 'invalid_request', message: 'audience: one of this deployment\'s boards, or its MCP server' } }, { status: 400 })
   const login = body.login ?? `dev${id}`
+  const owner = body.owner === true
   const dir = directory(env, team)
   const { token, expiresAt } = await dir.mint({ sub: `user:${id}`, login }, Math.min(body.ttl ?? 3600, 12 * 3600), team.url, body.audience)
   // The addresses GitHub would have verified for them, which auto-connect finds them by (spec 10).
-  if (Array.isArray(body.emails)) await dir.linkEmails({ id, login, owner: false, checkedAt: Date.now() }, body.emails.filter((email): email is string => typeof email === 'string'))
+  if (Array.isArray(body.emails)) await dir.linkEmails({ id, login, owner, checkedAt: Date.now() }, body.emails.filter((email): email is string => typeof email === 'string'))
   // A board owner, as an org owner's sign-in records one.
-  if (body.owner === true) await dir.setOwner(personId(id), true, Date.now() + DEV_SESSION_MS)
-  const refresh = await dir.startSession({ id, login, owner: false, checkedAt: Date.now(), expiresAt: Date.now() + DEV_SESSION_MS })
+  if (owner) await dir.setOwner(personId(id), true, Date.now() + DEV_SESSION_MS)
+  const refresh = await dir.startSession({ id, login, owner, checkedAt: Date.now(), expiresAt: Date.now() + DEV_SESSION_MS })
   return Response.json({ access_token: token, token_type: 'Bearer', expires_at: new Date(expiresAt).toISOString(), refresh_token: refresh, login })
 }

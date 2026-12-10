@@ -217,6 +217,8 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
 
   /** Records an assertion as used until `until`: false when it already was. */
   async firstUse(key: string, until: number): Promise<boolean> {
+    // Past its last moment, an assertion is refused here too: its record may already be pruned.
+    if (Date.now() >= until) return false
     this.ctx.storage.sql.exec('delete from bx_assertions where until < ?', Date.now())
     return this.ctx.storage.sql.exec('insert into bx_assertions (key, until) values (?, ?) on conflict (key) do nothing returning 1 as fresh', key, until).toArray().length > 0
   }

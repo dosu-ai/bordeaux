@@ -64,22 +64,31 @@ const EMAIL_PAGES = 10
  * and the addresses kept before stay. It never stops a sign-in.
  */
 async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch): Promise<void> {
+  const dir = directory(env, team)
+  const person = { ...who, checkedAt: Date.now() }
+  const verified = await verifiedEmails(send, token)
+  // Read whole, the addresses replace what was kept; read in part or refused, the kept ones stay, as this sign-in found their person.
+  await (verified ? dir.linkEmails(person, verified) : dir.checkedLink(person.id, person.owner, person.checkedAt)).catch((error) => console.error('[bordeaux] sign-in: addresses not kept:', (error as Error)?.message ?? error))
+}
+
+/** Every address GitHub verified for the token's person, or null when they couldn't all be read. */
+async function verifiedEmails(send: Fetch, token: string): Promise<string[] | null> {
   try {
-    // Every page, in at most 5 s, bodies included: the sign-in waits on it. Any page refused keeps what was kept.
+    // Every page, in at most 5 s, bodies included: the sign-in waits on it.
     const deadline = AbortSignal.timeout(5000)
     const verified: string[] = []
     for (let page = 1; page <= EMAIL_PAGES; page++) {
       const found = await github(send, `/user/emails?per_page=100&page=${page}`, token, deadline)
-      if (!found.ok) return
+      if (!found.ok) return null
       const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
-      if (!Array.isArray(emails)) return
+      if (!Array.isArray(emails)) return null
       verified.push(...emails.filter((email) => email?.verified === true && typeof email.email === 'string').map((email) => email.email as string))
-      if (emails.length < 100) break
-      if (page === EMAIL_PAGES) return
+      if (emails.length < 100) return verified
     }
-    await directory(env, team).linkEmails({ ...who, checkedAt: Date.now() }, verified)
+    return null
   } catch (error) {
-    console.error('[bordeaux] sign-in: no verified addresses kept:', (error as Error)?.message ?? error)
+    console.error('[bordeaux] sign-in: no verified addresses read:', (error as Error)?.message ?? error)
+    return null
   }
 }
 
@@ -165,6 +174,8 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
 
   const body = await paramsOf(request)
   // `audience` is bdx's; `resource` is RFC 8707's, which MCP's clients send.
+  // An identity assertion checks its own resource, as RFC 8707 compares it (spec 10).
+  if (body.grant_type === JWT_BEARER) return exchange(env, team, body, send)
   const audience = body.audience ?? body.resource
   if (audience !== undefined && !takesAudience(team, audience)) return oauthError(400, 'invalid_target', `audience: ${audience} isn't one of this deployment's boards, or its MCP server`)
   if (body.grant_type === 'authorization_code') {
@@ -184,7 +195,6 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
     if (next instanceof Response && next.status === 403) await directory(env, team).unlink(session.id)
     return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }
-  if (body.grant_type === JWT_BEARER) return exchange(env, team, body, send)
   if (body.grant_type !== DEVICE_GRANT) return oauthError(400, 'unsupported_grant_type', `grant_type: authorization_code, refresh_token, ${JWT_BEARER}, or ${DEVICE_GRANT}`)
   if (!clientId) return oauthError(501, 'unsupported_grant_type', 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID')
   if (!body.device_code) return oauthError(400, 'invalid_request', 'device_code is required')
