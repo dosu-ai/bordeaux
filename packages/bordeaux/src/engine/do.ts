@@ -105,15 +105,19 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     })
   }
 
-  /** The syncs registered here, for the Worker's discovery to list. */
-  /** The avatar of the nearest profile above `actor` that has one, for `me` (upstream actors.ts `avatarAbove`). */
-  async avatarAbove(actor: string) {
+  /**
+   * The avatar of the nearest profile above `actor` that has one, for `me` (upstream actors.ts
+   * `avatarAbove`). It carries the caller's version, as `call` does, so a deploy reaches the board.
+   */
+  async avatarAbove(actor: string, version?: CallerVersion) {
+    this.reloader.newer(version)
     return this.reloader.spell(async () => {
       await this.engine.ready
       return this.engine.avatarAbove(actor)
     })
   }
 
+  /** The syncs registered here, for the Worker's discovery to list. */
   async registeredSync() {
     return this.reloader.spell(async () => {
       await this.engine.ready

@@ -77,7 +77,8 @@ export function durable(env: BordeauxEnv, current: () => Team, name: string | nu
       kind: actor.kind,
       handle: actor.handle,
       name: actor.name,
-      avatar: inherits ? await stub().avatarAbove(actor.id) : actor.avatar,
+      // A board still on an older version has no such call: it shows the profile's own, none, until it reloads.
+      avatar: inherits ? await stub().avatarAbove(actor.id, version).catch(() => actor.avatar) : actor.avatar,
       profile: author.profile,
       ...(actor.via ? { via: { ...actor.via } } : {}),
       expiresAt: principal.expiresAt?.toISOString() ?? null,

@@ -1319,12 +1319,12 @@ export class BoardEngine {
     if (records && caller.principal.scope !== undefined) throw forbidden(`this token is narrowed with x-board-can, so it can't ${what}: that's its project's sync's job`)
   }
 
-  /** The syncs elsewhere registered here, and who registered each: what discovery lists after the board's own. */
   /** The avatar of the nearest profile above `actor` that the board knows to have one (upstream actors.ts `avatarAbove`). */
   avatarAbove(actor: string): string | null {
     return avatarAbove(this.views.actors, actor)
   }
 
+  /** The syncs elsewhere registered here, and who registered each: what discovery lists after the board's own. */
   registeredSync(): { principal: Registration['principal']; sync: { key: string; platform: string }[] }[] {
     return Object.values(this.registry.byOwner)
       .filter((registration) => !registration.own && registration.sync.length > 0)
