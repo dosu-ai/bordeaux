@@ -206,7 +206,9 @@ The inspector is upstream's React page. bordeaux serves it two ways:
    - People sign in with GitHub's web flow, as spec 03 decided, not with Cloudflare Access.
      Access would name people by email, while board principals are GitHub IDs. Access can
      still sit in front as an extra wall.
-   - The callback is `<board URL>/inspect/callback`, and it needs `GITHUB_CLIENT_SECRET`.
+   - The callback is `<board URL>/inspect/callback`, and it needs `GITHUB_CLIENT_SECRET`. MCP's
+     sign-in ([10](10-mcp.md)) shares it: `src/worker/signin.ts` holds what each flow needs back
+     under the state, and the callback finishes whichever flow started it.
    - The sign-in is kept in two HttpOnly cookies on the board's `/inspect` path: the access
      token, and the refresh token that renews it. Each named board's inspector is at
      `/b/<name>/inspect` and has its own sign-in.

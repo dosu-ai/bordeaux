@@ -6,12 +6,12 @@
 // person may do is their grants on each board, which board() checks on every call.
 import { readCapped } from '../upstream/server/routing.ts'
 import { directory } from './auth.ts'
-import { member, REFRESH_TTL_MS } from './broker.ts'
+import { REFRESH_TTL_MS } from './broker.ts'
 import type { Session } from './directory.ts'
 import type { BordeauxEnv } from './env.ts'
 import { sha256 } from '../engine/files.ts'
-import { CALLBACK, githubAuthorizeUrl, githubWebSignIn, returnOf } from './inspect.ts'
-import { cookie, cookies, devPeople, escape, HEADERS, page, randomHex, redirect } from './web.ts'
+import { startSignIn, type SignedIn } from './signin.ts'
+import { cookie, cookies, CORS, devPeople, escape, HEADERS, page, randomHex, redirect } from './web.ts'
 import { Lru } from './lru.ts'
 import { mcpAudience, type Team } from './team.ts'
 
@@ -23,7 +23,7 @@ const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp'
 const RESOURCE_METADATA_ROOT = '/.well-known/oauth-protected-resource'
 const SERVER_METADATA = '/.well-known/oauth-authorization-server'
 
-/** How long a person has to consent and sign in with GitHub. */
+/** How long a person has to consent. */
 const CONSENT_MS = 10 * 60_000
 /** How long a client has to trade its code. */
 const CODE_MS = 60_000
@@ -32,15 +32,12 @@ const METADATA_MAX = 5 * 1024
 const REGISTRATION_MAX = 16 * 1024
 
 const CONSENT_COOKIE = 'bx_mcp_consent'
-const STATE_COOKIE = 'bx_mcp_state'
 
-/** What every OAuth answer carries: no caching, and any page may read it, since no cookie rides with it. */
-export const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version' }
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { ...HEADERS, ...CORS, ...headers } })
 /** An OAuth error answer (RFC 6749 §5.2), for every route under `/auth/`. */
 export const oauthError = (status: number, error: string, description: string, extra: Record<string, unknown> = {}) => json(status, { error, error_description: description, ...extra })
 /** A CORS preflight's answer: it grants nothing, since no cookie rides with these routes. */
-const preflight = () => new Response(null, { status: 204, headers: CORS })
+export const preflight = () => new Response(null, { status: 204, headers: CORS })
 
 /** The discovery documents, or null for another path. */
 export function metadata(request: Request, team: Team): Response | null {
@@ -253,45 +250,21 @@ async function consent(request: Request, env: BordeauxEnv, team: Team): Promise<
     if (!/^\d+$/.test(person)) return failure(400, 'a GitHub user ID is a number')
     return finish(env, team, asked, { id: person, login: `dev${person}`, owner: false }, headers)
   }
-  // GitHub's web flow, back through the inspector's callback: an App lists at most 10.
-  const state = randomHex(16)
-  const github = githubAuthorizeUrl(env, team, state)
-  if (!github) return failure(501, 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
-  await directory(env, team).holdGrant('github', state, asked, CONSENT_MS)
-  headers.append('set-cookie', cookie(team, STATE_COOKIE, state, CALLBACK, CONSENT_MS / 1000))
-  return redirect(github, headers)
+  const github = await startSignIn(env, team, { flow: 'mcp', asked }, headers)
+  return github ?? failure(501, 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
 }
 
-/**
- * GitHub's redirect back to `/inspect/callback`, when it's for an MCP sign-in this browser
- * started: null when it isn't, for the inspector's own.
- */
-export async function mcpCallback(request: Request, env: BordeauxEnv, team: Team): Promise<Response | null> {
-  const url = new URL(request.url)
-  const state = cookies(request)[STATE_COOKIE]
-  if (!state || returnOf(env, team, state).state !== url.searchParams.get('state')) return null
-  const headers = new Headers()
-  headers.append('set-cookie', cookie(team, STATE_COOKIE, '', CALLBACK, 0))
-  const asked = (await directory(env, team).takeGrant('github', state)) as Asked | null
-  if (!asked) return failure(400, 'this sign-in has expired: start again from your app', headers)
-  const code = url.searchParams.get('code')
-  if (!code) return back(team, asked, { error: 'access_denied', error_description: `GitHub didn't sign you in: ${url.searchParams.get('error') ?? 'no code'}` }, headers)
-  const signed = await githubWebSignIn(env, team, code)
-  if ('error' in signed) return back(team, asked, { error: 'server_error', error_description: signed.error }, headers)
-  const who = await member(fetch, team, signed.token)
-  if (who instanceof Response) {
-    const { error, error_description } = (await who.json()) as { error: string; error_description: string }
-    return back(team, asked, { error: error === 'access_denied' ? 'access_denied' : 'server_error', error_description }, headers)
-  }
-  return finish(env, team, asked, who, headers)
+/** The person signed in with GitHub for an MCP client, or didn't: the client hears which. */
+export async function mcpSignedIn(env: BordeauxEnv, team: Team, asked: unknown, signed: SignedIn): Promise<Response> {
+  const held = asked as Asked
+  if ('error' in signed) return back(team, held, { error: signed.status === 403 ? 'access_denied' : 'server_error', error_description: signed.error }, signed.headers)
+  return finish(env, team, held, signed.who, signed.headers)
 }
 
 /** The person signed in: the client gets a code for them, good once, for a minute. */
 async function finish(env: BordeauxEnv, team: Team, asked: Asked, who: { id: string; login: string; owner: boolean }, headers: Headers): Promise<Response> {
   const code = `bxa_${randomHex(32)}`
-  const redirect = new URL(asked.redirect)
-  const origin = redirect.protocol === 'https:' ? { origin: redirect.origin } : {}
-  const session: Session = { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS, client: asked.client, ...origin }
+  const session: Session = { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS, client: asked.client }
   await directory(env, team).holdGrant('code', code, { asked, session }, CODE_MS)
   return back(team, asked, { code }, headers)
 }

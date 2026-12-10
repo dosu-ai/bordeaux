@@ -236,6 +236,11 @@ The flows are spec 03's. What changes is which account and App they check.
   3. The team's host checks `state` against its cookie, exchanges the code with the same
      `redirect_uri`, checks membership, and sets its session cookies, as today.
 
+  **As built:** every sign-in with GitHub's web flow takes this path, the inspector's and MCP's
+  ([10](10-mcp.md)). The state cookie is `bx_signin_state`; what the flow needs back (the
+  inspector's board, or the MCP client's request) is held in the team's DirectoryDO under the
+  state for 10 minutes, so the cookie carries only the state.
+
   The hub redirects only to registered hosts, so it isn't an open redirect.
 - **Owners** are the org's GitHub owners, or a personal team's one person. `BORDEAUX_OWNERS`
   has no hosted counterpart in v1.
