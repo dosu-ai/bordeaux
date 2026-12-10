@@ -19,3 +19,8 @@ depends on it.
    in the browser.
 5. Tag the release commit `v<version>`, push the tag, and make a GitHub release from it.
 6. Make a board from the published template (`npm create @dosu/bordeaux`) and deploy it.
+7. Write a post for the release: a tweet of at most 280 characters (a link counts as 23) that
+   says what people can do now, with `npm create @dosu/bordeaux` and the GitHub release's link,
+   and at least one image or short video of something new, taken from a real board: a local
+   one (`pnpm dev`, then `/inspect/login?id=<n>` for the inspector) does. Keep them beside the
+   release notes.
