@@ -30,7 +30,7 @@ async function exchange(signed: string, params: Record<string, string> = {}) {
 /** A board that trusts ISSUER, and Ada, who signed in once with ada@acme.dev verified on GitHub. */
 async function setUp() {
   const owner = ((await (await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 1, login: 'owner', owner: true }) })).json()) as { access_token: string }).access_token
-  expect((await api(owner, 'POST', '/admin/auto-connect', { issuer: ISSUER })).status).toBe(200)
+  expect((await api(owner, 'POST', '/admin/trusted-issuers', { issuer: ISSUER })).status).toBe(200)
   await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 801, login: 'ada', emails: ['Ada@Acme.dev', 'ada@home.test'] }) })
   return owner
 }
@@ -114,10 +114,10 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
   it("refuses a signature that isn't the issuer's, and keys from a discovery document that names another issuer", async () => {
     const owner = await setUp()
     expect((await exchange(await assertion({}, { key: STRANGER_KEY }))).body.error).toBe('invalid_grant')
-    await api(owner, 'POST', '/admin/auto-connect', { issuer: LIAR_ISSUER })
+    await api(owner, 'POST', '/admin/trusted-issuers', { issuer: LIAR_ISSUER })
     const lied = await exchange(await assertion({ iss: LIAR_ISSUER }))
     expect(lied.body).toMatchObject({ error: 'invalid_grant', error_description: `${LIAR_ISSUER}'s discovery document names another issuer` })
-    await api(owner, 'DELETE', `/admin/auto-connect?issuer=${encodeURIComponent(LIAR_ISSUER)}`)
+    await api(owner, 'DELETE', `/admin/trusted-issuers?issuer=${encodeURIComponent(LIAR_ISSUER)}`)
   })
 
   it('refuses an assertion of another type, for another audience or client, out of date, or with no jti', async () => {
@@ -176,21 +176,21 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
   it('stops taking an issuer once an owner removes it', async () => {
     const owner = await setUp()
     expect((await exchange(await assertion())).status).toBe(200)
-    expect((await api(owner, 'DELETE', `/admin/auto-connect?issuer=${encodeURIComponent(ISSUER)}`)).body).toEqual({ issuer: ISSUER, removed: true })
+    expect((await api(owner, 'DELETE', `/admin/trusted-issuers?issuer=${encodeURIComponent(ISSUER)}`)).body).toEqual({ issuer: ISSUER, removed: true })
     expect((await exchange(await assertion())).body.error).toBe('invalid_grant')
   })
 
   it("lists the team's issuers, and takes only a Claude organization's", async () => {
     const owner = await setUp()
-    const listed = await api(owner, 'GET', '/admin/auto-connect')
+    const listed = await api(owner, 'GET', '/admin/trusted-issuers')
     expect(listed.body).toMatchObject({ issuers: [{ issuer: ISSUER, by: 'bordeaux:user:1' }] })
-    expect((await api(owner, 'POST', '/admin/auto-connect', { issuer: ISSUER })).body.added).toBe(false)
+    expect((await api(owner, 'POST', '/admin/trusted-issuers', { issuer: ISSUER })).body.added).toBe(false)
     for (const issuer of ['https://evil.test/issuers/iss_test', 'http://identity.anthropic.com/issuers/iss_test', 'https://identity.anthropic.com/issuers/a/b', 'https://identity.anthropic.com.evil.test/issuers/x'])
-      expect((await api(owner, 'POST', '/admin/auto-connect', { issuer })).status, issuer).toBe(400)
-    expect((await api(owner, 'POST', '/admin/auto-connect', null)).status).toBe(400)
+      expect((await api(owner, 'POST', '/admin/trusted-issuers', { issuer })).status, issuer).toBe(400)
+    expect((await api(owner, 'POST', '/admin/trusted-issuers', null)).status).toBe(400)
     // Only an owner changes them, however much a token manages.
     const member = await tokenFor(2, 'member')
-    expect((await api(member, 'GET', '/admin/auto-connect')).status).toBe(200)
-    expect((await api(member, 'POST', '/admin/auto-connect', { issuer: OTHER_ISSUER })).status).toBe(403)
+    expect((await api(member, 'GET', '/admin/trusted-issuers')).status).toBe(200)
+    expect((await api(member, 'POST', '/admin/trusted-issuers', { issuer: OTHER_ISSUER })).status).toBe(403)
   })
 })

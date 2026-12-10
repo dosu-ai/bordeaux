@@ -43,14 +43,14 @@ GitHub. After that, their connector connects itself.
 2. As a board owner, trust it:
 
    ```bash
-   bdx auto-connect add https://identity.anthropic.com/issuers/iss_…
+   bdx trusted-issuers add https://identity.anthropic.com/issuers/iss_…
    ```
 
 3. Leave **Tenant ID** empty: the board's URL already names the team.
 4. Choose **Test connection**. A refusal names its cause: an issuer the board doesn't trust,
    or an address no one signed in with.
 
-`bdx auto-connect` lists the issuers the board trusts, and `bdx auto-connect rm <url>` stops
+`bdx trusted-issuers` lists the issuers the board trusts, and `bdx trusted-issuers rm <url>` stops
 one. The board still checks that each person is in the team's GitHub org, every 12 hours, as it
 does for a sign-in. Only a Claude organization's issuer is taken, not an identity provider's.
 Self-hosted, the board's GitHub App needs the **Email addresses** permission

@@ -170,7 +170,7 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
   if (pathname === '/admin/tokens' && request.method === 'GET') return Response.json({ tokens: await dir.tokens() })
 
   // Auto-connect (spec 10): the Claude organizations whose members' assertions the team takes.
-  if (pathname === '/admin/auto-connect') {
+  if (pathname === '/admin/trusted-issuers') {
     if (request.method === 'GET') return Response.json({ issuers: await dir.issuers() })
     // An issuer lets people in, so only the team's owners change them: no service token, whatever it manages.
     if (!(await dir.isOwner(who.principal))) return error(403, 'forbidden', "only the team's owners change who auto-connects")

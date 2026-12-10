@@ -2,7 +2,7 @@
 // Claude signs an identity assertion (ID-JAG) for one of its members, and trades it at
 // `/auth/token` with the JWT bearer grant (RFC 7523) for an hour's token to the team's MCP
 // server, with no sign-in page and no refresh token. The team trusts the issuers its owners add
-// (`bdx auto-connect add`), and an assertion's `email` names a person only when GitHub verified
+// (`bdx trusted-issuers add`), and an assertion's `email` names a person only when GitHub verified
 // that address for them at a sign-in to this team (`linkEmails`).
 import { createRemoteJWKSet, decodeJwt, errors, jwtVerify, type JWTPayload } from 'jose'
 import { readCapped } from '../upstream/server/routing.ts'
@@ -84,7 +84,7 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
   const iss = unverified.iss
   const dir = directory(env, team)
   const trusted = typeof iss === 'string' && (await dir.trusts(iss))
-  if (!trusted) return invalid(`this board doesn't trust the issuer ${typeof iss === 'string' ? iss : '(none)'}: an owner adds it with bdx auto-connect add`)
+  if (!trusted) return invalid(`this board doesn't trust the issuer ${typeof iss === 'string' ? iss : '(none)'}: an owner adds it with bdx trusted-issuers add`)
 
   // 2-8. Keys from the issuer's discovery document; signature, type, audience, time.
   const keys = await keysOf(iss, send)

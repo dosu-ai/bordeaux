@@ -273,7 +273,7 @@ who asked, 2026-12-10: build it, and find members by the addresses GitHub verifi
 | Question | Decision |
 | --- | --- |
 | Whose assertions? | **A Claude organization's only** (`https://identity.anthropic.com/issuers/<id>`). An identity provider's would name people by its own `sub`, which bordeaux has no record of: GitHub is its only sign-in. |
-| Who trusts an issuer? | **The team**, in its DirectoryDO (`bx_issuers`). Only the team's owners add or remove one, as with a hosted team's sync, never a service token: `bdx auto-connect add <url>` and `rm <url>`, `/admin/auto-connect`, as service tokens are made. |
+| Who trusts an issuer? | **The team**, in its DirectoryDO (`bx_issuers`). Only the team's owners add or remove one, as with a hosted team's sync, never a service token: `bdx trusted-issuers add <url>` and `rm <url>`, `/admin/trusted-issuers`, as service tokens are made. |
 | Tenant ID? | **None.** Each team has its own issuer and host, so an assertion's `aud` names the team. |
 | Who is the member? | **The person GitHub verified the assertion's `email` for**, at a sign-in to this team. Each GitHub sign-in (device flow and web flow) reads `/user/emails` with the person's token, once, and keeps the verified addresses (`bx_emails`), in place of what their last sign-in kept. A Claude account's address isn't trusted by itself: Claude's docs say to sign in by email only when the service verified it. |
 | Still in the org? | **Checked as a renewal is** (`renewed`): again through the App once the last check is 12 hours old. A person the check refuses, here or at a refresh, loses their addresses, and a refresh's check updates them. |
@@ -297,7 +297,7 @@ the admin on **Test connection**.
 - **Owners.** An owner's auto-connect token keeps their owner record at least an hour; a record a
   longer sign-in set is never cut short (`setOwner` keeps the later time).
 - **Not built:** Claude's express admin setup (the `ema_issuer:manage` scope, a consent for
-  owners, and a `PUT` of the issuer), so an owner runs `bdx auto-connect add` instead; and a
+  owners, and a `PUT` of the issuer), so an owner runs `bdx trusted-issuers add` instead; and a
   check that no other hosted team trusts the same issuer, which matters less here: a team's
   assertions are made out to its own host and name only people who signed in to it.
 
