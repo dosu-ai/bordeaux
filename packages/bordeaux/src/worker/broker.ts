@@ -43,6 +43,9 @@ export async function member(send: Fetch, team: Team, token: string): Promise<{ 
   return { id: String(id), login, owner: ownerOf(team, login, membership.role) }
 }
 
+/** The most pages of a person's addresses read: 1,000 addresses. */
+const EMAIL_PAGES = 10
+
 /**
  * Keeps the addresses GitHub verified for a member who just signed in, which auto-connect finds
  * them by (spec 10). It needs the App's "Email addresses" permission: without it, GitHub refuses,
@@ -50,13 +53,18 @@ export async function member(send: Fetch, team: Team, token: string): Promise<{ 
  */
 export async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch = fetch): Promise<void> {
   try {
-    // At most 5 s, body included: the sign-in waits on it. GitHub caps a person's addresses well under 100.
+    // Every page, in at most 5 s, bodies included: the sign-in waits on it. Any page refused keeps what was kept.
     const deadline = AbortSignal.timeout(5000)
-    const found = await send('https://api.github.com/user/emails?per_page=100', { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' }, signal: deadline })
-    if (!found.ok) return
-    const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
-    if (!Array.isArray(emails)) return
-    const verified = emails.filter((email) => email?.verified === true && typeof email.email === 'string').map((email) => email.email as string)
+    const verified: string[] = []
+    for (let page = 1; page <= EMAIL_PAGES; page++) {
+      const found = await send(`https://api.github.com/user/emails?per_page=100&page=${page}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' }, signal: deadline })
+      if (!found.ok) return
+      const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
+      if (!Array.isArray(emails)) return
+      verified.push(...emails.filter((email) => email?.verified === true && typeof email.email === 'string').map((email) => email.email as string))
+      if (emails.length < 100) break
+      if (page === EMAIL_PAGES) return
+    }
     await directory(env, team).linkEmails({ ...who, checkedAt: Date.now() }, verified)
   } catch (error) {
     console.error('[bordeaux] sign-in: no verified addresses kept:', (error as Error)?.message ?? error)

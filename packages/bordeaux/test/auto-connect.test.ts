@@ -75,15 +75,18 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
         if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'gho_secret' })
         if (url === 'https://api.github.com/user') return Response.json({ id: 803, login: 'cleo' })
         if (url === 'https://api.github.com/user/memberships/orgs/acme') return Response.json({ state: 'active', role: 'member' })
-        if (url === 'https://api.github.com/user/emails?per_page=100') return emails
+        if (url === 'https://api.github.com/user/emails?per_page=100&page=1') return emails
+        if (url === 'https://api.github.com/user/emails?per_page=100&page=2') return Response.json([{ email: 'cleo@page2.test', verified: true }])
         return new Response('unexpected', { status: 500 })
       }) as typeof fetch
     const signIn = (emails: Response) =>
       broker(new Request(`${BASE}/auth/token`, { method: 'POST', body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: 'dc' }) }), env, envTeam(env), github(emails))
 
-    const listed = [{ email: 'cleo@acme.dev', verified: true, primary: true }, { email: 'cleo@unverified.test', verified: false, primary: false }]
+    // A full first page sends the board on to the next.
+    const listed = [{ email: 'cleo@acme.dev', verified: true, primary: true }, { email: 'cleo@unverified.test', verified: false, primary: false }, ...Array.from({ length: 98 }, (_, at) => ({ email: `cleo+${at}@acme.dev`, verified: false }))]
     expect((await signIn(Response.json(listed))).status).toBe(200)
     expect((await exchange(await assertion({ email: 'cleo@acme.dev' }))).status).toBe(200)
+    expect((await exchange(await assertion({ email: 'cleo@page2.test' }))).status).toBe(200)
     expect((await exchange(await assertion({ email: 'cleo@unverified.test' }))).body.error).toBe('access_denied')
 
     // An App without the "Email addresses" permission still signs people in, and keeps what it had.
