@@ -174,8 +174,9 @@ loops with the `cursor` it answers.
 - **A client that registered itself is anyone's**, so `authorize` answers its bad request with a
   page, never a redirect: the board doesn't forward a stranger's link (RFC 9700 §4.11.2). A client
   named by its metadata document is told at its redirect.
-- **The code** is held for a minute. The first exchange that names it with every parameter spends
-  it, even one whose client, redirect, or verifier is wrong. It is bound
+- **The code** is held for a minute. The first exchange that names it with every parameter, and
+  no `resource` but `<team URL>/mcp`, spends it, even one whose client, redirect, or verifier is
+  wrong. It is bound
   to its client, its redirect, and its PKCE challenge; the exchange checks all three.
 - **The sign-in is the client's.** Its session keeps the client's ID, so its refresh token renews
   only for that client and only for `<team URL>/mcp`, and a request from another client, or for
