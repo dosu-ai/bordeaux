@@ -12,9 +12,10 @@ import { ALONG_MAX, BOARD_SESSION, type BoardEvent } from '../upstream/contract/
 import { foldMessages, type ActorsState, type Channel, type Message, type MessagesState } from '../upstream/contract/folds.ts'
 import { extractMentions, isEmail, replaceMentions } from '../upstream/contract/mentions.ts'
 import { own } from '../upstream/contract/own.ts'
-import { platformProfile } from '../upstream/contract/profiles.ts'
+import { isOrUnder, nameOrUnder, platformProfile } from '../upstream/contract/profiles.ts'
 import { ATTACHMENTS_PER_MESSAGE_MAX, EDITED_HOLD, MESSAGE_TEXT_MAX, type Attachment, type Author } from '../upstream/contract/schemas.ts'
-import { actorSeen, ownedActor } from '../upstream/server/actors.ts'
+import { actorSeen, avatarAbove, ownedActor } from '../upstream/server/actors.ts'
+import { actorDirectory, actorsPage, type ActorDirectory } from '../upstream/server/actors-page.ts'
 import { wroteAs } from '../upstream/server/auth.ts'
 import { badRequest, duplicateId, forbidden, notFound, textTooLong } from '../upstream/server/errors.ts'
 import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, type Reader } from '../upstream/server/feed.ts'
@@ -58,7 +59,7 @@ import { importedHandle, shownName, userIdOf } from '../upstream/contract/profil
 import { platformAvatar } from '../upstream/contract/schemas.ts'
 import type { ExternalAuthor, Link, Origin } from '../upstream/contract/external.ts'
 import type { Actor, ExternalCopy } from '../upstream/contract/folds.ts'
-import { INBOX_EVENT_ID_MAX } from '../upstream/api/routes.ts'
+import { ACTORS_LIMIT_DEFAULT, INBOX_EVENT_ID_MAX } from '../upstream/api/routes.ts'
 import type { SyncEntrySpec } from '../upstream/server/watchers-hash.ts'
 import { pullInbox } from './watchers.ts'
 import { ADMIN_SESSION, about, adminEvents, CONTENT_EVENTS, scrubbed, type Redacted, type Redaction } from './redact.ts'
@@ -169,11 +170,23 @@ function authorize(access: Access, permission: Permission, channel: string, hidd
 
 const messageNotFound = (id: number) => () => notFound(`message not found: #${id}`, 'message_not_found')
 
-/** The actors with a write's author as the board now records them (upstream writes.ts `knownWith`). */
+/**
+ * The actors with a write's author as the board now records them: a host's principal stays the
+ * host's, and a profile under another that sent no avatar has the one above it (upstream writes.ts `knownWith`).
+ */
 const knownWith = (actors: ActorsState, identity: Identity, seen: ReturnType<typeof seenFor>): ActorsState =>
   seen
-    ? { ...actors, byId: { ...actors.byId, [identity.actor.id]: { ...identity.actor, ...(seen.payload.host ? { host: true as const } : {}), ...(seen.payload.verified ? { verified: true as const } : {}) } } }
+    ? { ...actors, byId: { ...actors.byId, [identity.actor.id]: { ...identity.actor, avatar: seen.payload.avatar, ...(seen.payload.host ? { host: true as const } : {}), ...(seen.payload.verified ? { verified: true as const } : {}) } } }
     : actors
+
+/**
+ * Whether a schedule's maker is the one a `by` names, by ID or by handle, read as a channel is:
+ * that actor alone, or with a trailing `/`, anyone under it too (upstream schedules.ts `madeBy`).
+ */
+const madeBy = ({ name, under }: { name: string; under: boolean }, actor: { id: string; handle: string }): boolean => {
+  const [handle, wanted] = [actor.handle.toLowerCase(), name.toLowerCase()]
+  return actor.id === name || handle === wanted || (under && (isOrUnder(name, actor.id) || handle.startsWith(`${wanted}/`)))
+}
 
 /** Whether `identity` wrote `message`, to change it as its author (upstream writes.ts `authored`). */
 const authored = (message: Message, identity: Identity) =>
@@ -311,7 +324,7 @@ export class BoardEngine {
     storage.sql.exec('create table if not exists bx_timers (name text primary key, due_at integer not null, kind text not null, payload text not null, attempt integer not null default 1)')
     this.ready = this.catchUp()
     const writes: WriteContext = {
-      session: { state: (async (reducer: { name: string }) => ({ state: reducer.name === 'board.actors' ? this.views.actors : this.views.channels, index: this.log.head() })) as WriteContext['session']['state'] },
+      session: { state: (async (reducer: { name: string }) => ({ state: reducer.name === 'board.actors' ? this.views.actors : reducer.name === 'board.assigned' ? this.views.assigned : this.views.channels, index: this.log.head() })) as WriteContext['session']['state'] },
       reads: {
         tables: this.tables,
         message: (id) => this.tables.message(id),
@@ -733,7 +746,7 @@ export class BoardEngine {
 
   /** The feed's view of the log (upstream's A2 session, as src/upstream/server/a2.ts shapes it). */
   private readonly session: BoardSession = {
-    state: async (reducer) => ({ state: reducer.name === 'board.actors' ? this.views.actors : this.views.channels, index: this.log.head() }),
+    state: async (reducer) => ({ state: reducer.name === 'board.actors' ? this.views.actors : reducer.name === 'board.assigned' ? this.views.assigned : this.views.channels, index: this.log.head() }),
     history: async (range) => this.log.history(range),
     stream: (options) => this.log.stream(options),
   }
@@ -833,25 +846,43 @@ export class BoardEngine {
     })
   }
 
-  async actors(caller: Caller, { id: only }: In<'actors'>): Promise<Out<'actors'>> {
+  /** The board's actors in the order a list of them has, and where the log stood then (upstream a2.ts `actorsNow`). */
+  private actorsAt: { position: number; directory: ActorDirectory<Actor> } | null = null
+
+  /**
+   * The board's actors, put in order once for each position of the log: a list read a page at a time,
+   * as a write that names a handle reads it, sorts them once however many pages it fills (upstream a2.ts `actorsNow`).
+   */
+  private actorsNow(): ActorDirectory<Actor> {
+    const position = this.log.head()
+    if (this.actorsAt?.position === position) return this.actorsAt.directory
+    return (this.actorsAt = { position, directory: actorDirectory(Object.values(this.views.actors.byId)) }).directory
+  }
+
+  /** A page of the board's actors, by handle, or the ones named by ID or handle (upstream a2.ts `actors`). */
+  async actors(caller: Caller, { id: only, handle: handles, prefix, after, limit = ACTORS_LIMIT_DEFAULT }: In<'actors'>): Promise<Out<'actors'>> {
     const { principal, actor } = caller
     const state = this.views.actors
-    let seen: ((id: string) => boolean) | null = null
+    const directory = this.actorsNow()
+    // A reader of every channel sees everyone; anyone else, who wrote, was mentioned by ID, or reacted where they read, and themselves.
+    let shown: ((found: { id: string }) => boolean) | undefined
     if (!principal.access.readsAll) {
       const ids = await this.actorsIn(principal.access)
-      ids.add(actor.id)
-      seen = (id) => ids.has(id)
+      shown = ({ id }) => id === actor.id || ids.has(id)
     }
-    const wanted = only ? new Set(only) : null
-    const actors = (wanted ? [...wanted].flatMap((id) => (Object.hasOwn(state.byId, id) ? [state.byId[id]!] : [])) : Object.values(state.byId))
-      .filter((a) => seen === null || seen(a.id))
-      .sort((a, b) => a.handle.localeCompare(b.handle))
-      .map((found) => {
-        const { host: _host, via: _via, ...a } = found
-        const via = viaOfRecord(found)
-        return { ...a, ...(via ? { via } : {}), ...(verifiedRecord(found) ? { verified: true as const } : {}) }
-      })
-    return { actors, cursor: ref(this.log.head()) }
+    // Named by ID, or by a handle in full: whoever has it, since several can.
+    const having = (handle: string) => (Object.hasOwn(state.byHandle, handle.toLowerCase()) ? state.byHandle[handle.toLowerCase()]! : [])
+    const wanted = only || handles ? new Set([...(only ?? []), ...(handles ?? []).flatMap(having)]) : null
+    // By handle, a page at a time: what's under a profile only by a prefix that reaches it, or by name.
+    const page = wanted
+      ? actorsPage(actorDirectory([...wanted].flatMap((id) => (Object.hasOwn(state.byId, id) ? [state.byId[id]!] : []))), { prefix, after, limit, named: true, ...(shown ? { shown } : {}) })
+      : actorsPage(directory, { prefix, after, limit, ...(shown ? { shown } : {}) })
+    const actors = page.actors.map((found) => {
+      const { host: _host, via: _via, ...a } = found
+      const via = viaOfRecord(found)
+      return { ...a, ...(via ? { via } : {}), ...(verifiedRecord(found) ? { verified: true as const } : {}) }
+    })
+    return { actors, cursor: ref(this.log.head()), next: page.next }
   }
 
   async channelMessages(caller: Caller, query: In<'channelMessages'>): Promise<Out<'channelMessages'>> {
@@ -1112,12 +1143,13 @@ export class BoardEngine {
 
   /** The schedules `visible` lets the caller see, as a query narrows them (upstream schedules.ts `list`). */
   private listSchedules(query: { all?: boolean; root?: number; channel?: string; by?: string }, visible: (schedule: Schedule) => boolean = () => true): ScheduleView[] {
+    const made = query.by === undefined ? null : nameOrUnder(query.by)
     return Object.values(this.scheduleState.byId)
       .filter(visible)
       .filter((s) => (query.all ? true : s.next !== null))
       .filter((s) => (query.root === undefined ? true : s.re === query.root))
       .filter((s) => (query.channel === undefined ? true : s.channel === query.channel))
-      .filter((s) => (query.by === undefined ? true : s.as.actor.id === query.by || s.as.actor.handle.toLowerCase() === query.by.toLowerCase()))
+      .filter((s) => made === null || madeBy(made, s.as.actor))
       .sort((a, b) => a.id - b.id)
       .map((s) => scheduleView(s, this.views.actors))
   }
@@ -1285,6 +1317,11 @@ export class BoardEngine {
   private needSync(caller: Caller, what: string, records = false) {
     if (!caller.principal.access.anywhere('sync')) throw forbidden(`this token can't ${what}: it needs sync`)
     if (records && caller.principal.scope !== undefined) throw forbidden(`this token is narrowed with x-board-can, so it can't ${what}: that's its project's sync's job`)
+  }
+
+  /** The avatar of the nearest profile above `actor` that the board knows to have one (upstream actors.ts `avatarAbove`). */
+  avatarAbove(actor: string): string | null {
+    return avatarAbove(this.views.actors, actor)
   }
 
   /** The syncs elsewhere registered here, and who registered each: what discovery lists after the board's own. */

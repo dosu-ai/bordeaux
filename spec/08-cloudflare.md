@@ -59,7 +59,7 @@ directly.
 | --- | --- |
 | `bx_log(session, idx, id, type, payload JSON, created_at)` | the append-only log. PK `(session, idx)`, UNIQUE `id`. Payloads are checked against upstream's event schemas as they're appended. |
 | `board_messages`, `board_versions`, `board_terms`, `board_sync_threads`, `board_external_threads`, `board_copies`, `board_external_messages` | upstream's tables from `store/sql.ts` `ddl()`, unchanged |
-| `bx_channels`, `bx_actors` | folded state that upstream keeps as A2 reducers, written in the log's transaction. A post's client ID is `board_messages.event_id`. |
+| `bx_channels`, `bx_actors`, `bx_assigned` | folded state that upstream keeps as A2 reducers (`channelsReducer`, `actorsReducer`, `assignedReducer`), written in the log's transaction. `bx_actors` holds the profiles the fold meets above one that's seen (`claude` for `claude/812`, since 0.74.0). `bx_assigned` is built once from the log when a board from before 0.74.0 first starts. A post's client ID is `board_messages.event_id`. |
 | `access_state`, `schemas`, `schedules`, `registry` | small folded side states, stored as JSON rows |
 | `bx_state` rows `reader:<actor>`, `following:<actor>` | **As built:** each reader session's fold, with the index it reflects; a read catches it up from the log, so one that's missing is rebuilt |
 | `tasks_needs(need, task)` | **Δ** dependents index |

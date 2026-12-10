@@ -16,7 +16,7 @@ export const READER_PREFIXES = ['reader:', 'following:'] as const
 const Millis = z.number().int().nonnegative()
 const Reader = ActorId
 const Item = { reader: Reader, thread: MessageId, message: MessageId.nullable() }
-const Reason = z.enum(['mention', 'channel', 'thread', 'added'])
+const Reason = z.enum(['mention', 'task', 'channel', 'thread', 'added'])
 const Followed = z.string().min(1).max(CHANNEL_PATTERN_MAX)
 const At = z.number().int().nonnegative()
 
@@ -28,7 +28,7 @@ export const readerEvents = {
   'thread.unfollowed': z.object({ reader: Reader, thread: MessageId }),
   'thread.posted': z.object({ reader: Reader, thread: MessageId, at: At, when: Millis }),
   'log.taken': z.object({ reader: Reader, through: At }),
-  'item.arrived': z.object({ ...Item, channel: ChannelPath, arrived: MessageId, reasons: z.array(Reason).min(1), at: Millis.optional() }),
+  'item.arrived': z.object({ ...Item, channel: ChannelPath, arrived: MessageId, reasons: z.array(Reason).min(1), at: Millis.optional(), task: z.enum(['assigned', 'ready']).optional() }),
   'item.added': z.object({ ...Item, channel: ChannelPath, last: MessageId }),
   'item.removed': z.object({ ...Item, channel: ChannelPath }),
   'item.read': z.object({ ...Item, through: MessageId }),

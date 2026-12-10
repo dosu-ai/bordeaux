@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PIN = { version: '0.71.1', commit: '84be5cab0168002f5697a65050b5e82d586f145c' }
+export const PIN = { version: '0.74.0', commit: '08c58bc8448c6791d99c4841efc4fb0d3ccc473f' }
 
 export const FILES = [
   // The board's data model: events, folds, and what they're made of.
@@ -42,6 +42,7 @@ export const FILES = [
   'server/feed.ts',
   'server/carried.ts',
   'server/actors.ts',
+  'server/actors-page.ts',
   // Who may do what: access, grants, and principals, as board() itself judges them.
   'server/access.ts',
   'server/grants.ts',
