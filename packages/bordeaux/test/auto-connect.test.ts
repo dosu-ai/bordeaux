@@ -75,7 +75,7 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
         if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'gho_secret' })
         if (url === 'https://api.github.com/user') return Response.json({ id: 803, login: 'cleo' })
         if (url === 'https://api.github.com/user/memberships/orgs/acme') return Response.json({ state: 'active', role: 'member' })
-        if (url === 'https://api.github.com/user/emails') return emails
+        if (url === 'https://api.github.com/user/emails?per_page=100') return emails
         return new Response('unexpected', { status: 500 })
       }) as typeof fetch
     const signIn = (emails: Response) =>
@@ -154,6 +154,14 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
     expect(refused.body.error_description).toContain('sign in once')
   })
 
+  it("doesn't spend an assertion it refused: once the person signs in, the same one trades", async () => {
+    await setUp()
+    const signed = await assertion({ email: 'dora@acme.dev' })
+    expect((await exchange(signed)).body.error).toBe('access_denied')
+    await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 804, login: 'dora', emails: ['dora@acme.dev'] }) })
+    expect((await exchange(signed)).status).toBe(200)
+  })
+
   it("checks the member against the org again once their last check is 12 hours old, and can't without the board's GitHub App", async () => {
     await setUp()
     await directory(env, envTeam(env)).linkEmails({ id: '802', login: 'bob', owner: false, checkedAt: Date.now() - RECHECK_MS - 1000 }, ['bob@acme.dev'])
@@ -176,5 +184,6 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
     expect((await api(owner, 'POST', '/admin/auto-connect', { issuer: ISSUER })).body.added).toBe(false)
     for (const issuer of ['https://evil.test/issuers/iss_test', 'http://identity.anthropic.com/issuers/iss_test', 'https://identity.anthropic.com/issuers/a/b', 'https://identity.anthropic.com.evil.test/issuers/x'])
       expect((await api(owner, 'POST', '/admin/auto-connect', { issuer })).status, issuer).toBe(400)
+    expect((await api(owner, 'POST', '/admin/auto-connect', null)).status).toBe(400)
   })
 })

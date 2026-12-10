@@ -273,7 +273,7 @@ who asked, 2026-12-10: build it, and find members by the addresses GitHub verifi
 | Question | Decision |
 | --- | --- |
 | Whose assertions? | **A Claude organization's only** (`https://identity.anthropic.com/issuers/<id>`). An identity provider's would name people by its own `sub`, which bordeaux has no record of: GitHub is its only sign-in. |
-| Who trusts an issuer? | **The team**, in its DirectoryDO (`bx_issuers`). Anyone with `manage` at `*` adds or removes one: `bdx auto-connect add|rm <url>`, `/admin/auto-connect`, as service tokens are made. |
+| Who trusts an issuer? | **The team**, in its DirectoryDO (`bx_issuers`). Anyone with `manage` at `*` adds or removes one: `bdx auto-connect add <url>` and `rm <url>`, `/admin/auto-connect`, as service tokens are made. |
 | Tenant ID? | **None.** Each team has its own issuer and host, so an assertion's `aud` names the team. |
 | Who is the member? | **The person GitHub verified the assertion's `email` for**, at a sign-in to this team. Each GitHub sign-in (device flow and web flow) reads `/user/emails` with the person's token, once, and keeps the verified addresses (`bx_emails`), in place of what their last sign-in kept. A Claude account's address isn't trusted by itself: Claude's docs say to sign in by email only when the service verified it. |
 | Still in the org? | **Checked as a renewal is** (`renewed`): again through the App once the last check is 12 hours old. A person the check refuses loses their addresses. |
@@ -286,8 +286,10 @@ RS256; `typ` is `oauth-id-jag+jwt`; `aud` is the team's issuer alone; `client_id
 request's, and a client named by its metadata document; `sub` and `jti` are present; `exp`, `iat`,
 and `nbf` within 60 s of skew; each `resource`, in the claim and the request, is `<team URL>/mcp`,
 ignoring a trailing slash and the host's case; and each `jti` is taken once (`bx_assertions`),
-checked last so a refused assertion isn't spent. A failure is `invalid_grant`, a wrong resource
-`invalid_target`, and an address no one linked `access_denied`, whose description Claude shows
+checked last, after the member is found, so a refused assertion isn't spent. A missing `assertion` or `client_id` is `invalid_request`, a client
+with no metadata document that answers `invalid_client`, a wrong resource `invalid_target`, an
+address no one linked or a person the org check refuses `access_denied`, and any other failure
+`invalid_grant`, whose description Claude shows
 the admin on **Test connection**.
 
 - **The App** needs the account permission **Email addresses: read** for `/user/emails`. Without

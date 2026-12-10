@@ -50,7 +50,9 @@ export async function member(send: Fetch, team: Team, token: string): Promise<{ 
  */
 export async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch = fetch): Promise<void> {
   try {
-    const found = await github(send, '/user/emails', token)
+    // At most 5 s, body included: the sign-in waits on it. GitHub caps a person's addresses well under 100.
+    const deadline = AbortSignal.timeout(5000)
+    const found = await send('https://api.github.com/user/emails?per_page=100', { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' }, signal: deadline })
     if (!found.ok) return
     const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
     if (!Array.isArray(emails)) return
@@ -152,6 +154,8 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
     if (session === 'other_client') return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
     if (!session) return oauthError(401, 'invalid_grant', 'that sign-in has ended: sign in again')
     const next = await renewed(env, team, session, send)
+    // What a check found holds for the person's auto-connect too: a demoted owner stays demoted there.
+    if (!(next instanceof Response) && next.checkedAt !== session.checkedAt) await directory(env, team).checkedLink(next.id, next.owner, next.checkedAt)
     return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }
   if (body.grant_type === JWT_BEARER) return exchange(env, team, body, send)

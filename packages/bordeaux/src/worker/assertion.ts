@@ -115,9 +115,7 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
     const named = Array.isArray(claims.resource) ? claims.resource : [claims.resource]
     if (named.length === 0 || !named.every((value) => typeof value === 'string' && resourceOf(value) === resourceOf(audience))) return oauthError(400, 'invalid_target', `the assertion is for another server than ${audience}`)
   }
-  // 9. Replay: each jti once, until it can't verify any more. Last, so a refused one isn't spent.
   if (typeof claims.jti !== 'string' || !claims.jti) return invalid('the assertion has no jti')
-  if (!(await dir.firstUse(`${iss} ${claims.jti}`, (Number(claims.exp) + SKEW_S) * 1000))) return invalid('that assertion was already used')
 
   // The member: the person GitHub verified this address for, at a sign-in to this team.
   const email = typeof claims.email === 'string' ? claims.email.toLowerCase() : ''
@@ -131,6 +129,8 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
     return error === 'access_denied' ? denied(error_description) : invalid(error_description)
   }
   if (now.checkedAt !== link.checkedAt) await dir.checkedLink(link.id, now.owner, now.checkedAt)
+  // 9. Replay: each jti once, until it can't verify any more. Last, so a refused one isn't spent.
+  if (!(await dir.firstUse(`${iss} ${claims.jti}`, (Number(claims.exp) + SKEW_S) * 1000))) return invalid('that assertion was already used')
 
   const { token } = await dir.mint(personClaims(`user:${now.id}`, now.login, now.owner), MCP_TTL, team.url, audience)
   await dir.setOwner(personId(now.id), now.owner, Date.now() + MCP_TTL * 1000)
