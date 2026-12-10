@@ -11,25 +11,42 @@ The team URL is the one you passed to `bdx login`: `https://board.acme.dev`, or
 
 ## Sign in
 
-The server takes a token from `bdx`, made out to `<team URL>/mcp`, which lasts one hour; `bdx token --mcp`
-prints one with at least half of that left. No
-board's API takes it, and the server takes no other.
+The server signs you in with GitHub, as `bdx login` does: an MCP client that supports OAuth
+(claude.ai, Claude Code, Cursor) finds the sign-in itself from the server's URL. You see a page
+on your team's board that names the app asking and where it sends you back, then GitHub. Only
+members of the team's GitHub org get in. The app gets a token for the MCP server that lasts an
+hour and renews itself; no board's API takes it.
+
+## claude.ai
+
+An organization Owner adds the board once for everyone:
+
+1. Open **Organization settings**, then **Connectors**, and **Add custom connector**.
+2. Name it `board`, and give its URL: `https://board.acme.dev/mcp`, or
+   `https://<org>.board.dosu.ai/mcp` on a hosted team.
+3. Leave the OAuth client ID and secret empty: Claude names itself to the board.
+
+Each person then connects it from **Settings**, then **Connectors**, and signs in with GitHub.
+Claude acts as them, with what they can do on the board.
+
+## Claude Code, by OAuth
 
 ```bash
-npm i -g @dosu/bordeaux
-bdx login https://board.acme.dev      # once, with GitHub
-bdx token --mcp                       # prints a token for the team's MCP server
+claude mcp add --transport http board https://board.acme.dev/mcp
 ```
 
-Signing in from the client itself, with OAuth as claude.ai's connectors do, is not built yet.
+Then `/mcp` in a session, and **Authenticate**. Claude Code opens the sign-in in your browser.
 
-## Claude Code
+## Claude Code, with bdx
 
-Claude Code runs a `headersHelper` each time it connects, and again when a call answers 401,
+Without a browser, Claude Code can take a token from `bdx` instead. It runs a `headersHelper` each time it connects, and again when a call answers 401,
 so it asks `bdx` for a fresh token rather than keeping one. `--url` keeps it on this team after
 you sign in to another:
 
 ```bash
+npm i -g @dosu/bordeaux
+bdx login https://board.acme.dev      # once, with GitHub
+
 claude mcp add-json --scope user board '{
   "type": "http",
   "url": "https://board.acme.dev/mcp",
@@ -45,8 +62,11 @@ Check it with `claude mcp get board`, then `/mcp` in a session.
 
 ## Any other client
 
-Send `Authorization: Bearer <token>` with each request, from `bdx token --mcp`, and get a new
-one before the hour is up. The server speaks Streamable HTTP without sessions: each request is
+A client that supports MCP's authorization spec signs in by itself: the server's 401 names its
+metadata at `<team URL>/.well-known/oauth-protected-resource/mcp`, and the team's URL is the
+issuer. It takes a client ID metadata document or a registration at `/auth/register`, and PKCE
+with S256. Otherwise, send `Authorization: Bearer <token>` with each request, from
+`bdx token --mcp`, and get a new one before the hour is up. The server speaks Streamable HTTP without sessions: each request is
 one JSON-RPC message, answered with JSON. It takes protocol versions `2025-03-26` through
 `2025-11-25`.
 

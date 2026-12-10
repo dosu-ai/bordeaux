@@ -14,6 +14,7 @@ import { devSignIn } from './dev.ts'
 import { fanOut, tend } from './operate.ts'
 
 import { inspect } from './inspect.ts'
+import { metadata } from './oauth.ts'
 import { MCP, mcp } from '../mcp/index.ts'
 import { collectAll, GC_CRON, scheduledCheck } from './health.ts'
 export { BoardDO } from '../engine/do.ts'
@@ -34,6 +35,10 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
   const revoked = await revokedToken(env, team, request)
   if (revoked) return revoked
   if (pathname === '/.well-known/jwks.json') return Response.json(await directory(env, team).jwks(), { headers: { 'cache-control': 'public, max-age=300' } })
+  if (pathname.startsWith('/.well-known/oauth-')) {
+    const found = metadata(request, team)
+    if (found) return found
+  }
   if (pathname.startsWith('/auth/')) return broker(request, env, team)
   if (pathname === MCP) return mcp(request, env, team)
   if (pathname.startsWith('/admin/')) {

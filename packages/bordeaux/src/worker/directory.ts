@@ -22,8 +22,11 @@ export const DESTROYED = 'bordeaux: destroyed'
  */
 export type SyncRow = { provider: string; external: string; channel: string; direction: 'into' | 'mirror'; by: string; created_at: string }
 
-/** A person's sign-in, as a refresh token keeps it. */
-export type Session = { id: string; login: string; owner: boolean; checkedAt: number; expiresAt: number }
+/** A person's sign-in, as a refresh token keeps it: an MCP client's names the client, and the origin of its HTTPS redirect, which may call the MCP server. */
+export type Session = { id: string; login: string; owner: boolean; checkedAt: number; expiresAt: number; client?: string; origin?: string }
+
+/** How long a registered OAuth client is kept once unused (spec 10). */
+const CLIENT_IDLE_MS = 30 * 24 * 3600 * 1000
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
 const digest = async (text: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
@@ -40,6 +43,9 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     ctx.storage.sql.exec('create table if not exists bx_keys (kid text primary key, private_jwk text not null, public_jwk text not null, created_at integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_refresh (hash text primary key, data text not null, expires_at integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_revoked (jti text primary key, until integer not null)')
+    // MCP's OAuth (spec 10): clients registered by DCR, and what a sign-in holds for a few minutes (a consent, a code).
+    ctx.storage.sql.exec('create table if not exists bx_oauth_clients (id text primary key, data text not null, used_at integer not null)')
+    ctx.storage.sql.exec('create table if not exists bx_oauth_grants (hash text primary key, kind text not null, data text not null, expires_at integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_owners (principal text primary key, until integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_boards (name text primary key, by text not null, created_at integer not null)')
     // Named boards deleted: their Durable Objects keep what they had until the team is deleted.
@@ -112,6 +118,30 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     this.ctx.storage.sql.exec('delete from bx_refresh where hash = ? or expires_at < ?', hash, Date.now())
     if (!row || Number(row.expires_at) < Date.now()) return null
     return JSON.parse(row.data) as Session
+  }
+
+  /** Keeps a client that registered itself (RFC 7591), and forgets those unused for 30 days. */
+  async registerClient(id: string, data: unknown): Promise<void> {
+    this.ctx.storage.sql.exec('delete from bx_oauth_clients where used_at < ?', Date.now() - CLIENT_IDLE_MS)
+    this.ctx.storage.sql.exec('insert into bx_oauth_clients (id, data, used_at) values (?, ?, ?)', id, JSON.stringify(data), Date.now())
+  }
+
+  /** A registered client, marked used, or null. */
+  async client(id: string): Promise<unknown> {
+    const [row] = this.ctx.storage.sql.exec<{ data: string }>('update bx_oauth_clients set used_at = ? where id = ? and used_at >= ? returning data', Date.now(), id, Date.now() - CLIENT_IDLE_MS).toArray()
+    return row ? JSON.parse(row.data) : null
+  }
+
+  /** Holds a step of a sign-in under a secret only its hash names here, for `ttl` ms. */
+  async holdGrant(kind: string, secret: string, data: unknown, ttl: number): Promise<void> {
+    this.ctx.storage.sql.exec('delete from bx_oauth_grants where expires_at < ?', Date.now())
+    this.ctx.storage.sql.exec('insert into bx_oauth_grants (hash, kind, data, expires_at) values (?, ?, ?, ?)', await digest(secret), kind, JSON.stringify(data), Date.now() + ttl)
+  }
+
+  /** Takes a held step once: what it held, or null for one unknown, of another kind, taken, or expired. */
+  async takeGrant(kind: string, secret: string): Promise<unknown> {
+    const [row] = this.ctx.storage.sql.exec<{ data: string; kind: string; expires_at: number }>('delete from bx_oauth_grants where hash = ? returning data, kind, expires_at', await digest(secret)).toArray()
+    return row && row.kind === kind && Number(row.expires_at) >= Date.now() ? JSON.parse(row.data) : null
   }
 
   /** Records whether a person is a board owner, as their last sign-in or renewal found, until it ends. */

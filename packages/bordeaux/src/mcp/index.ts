@@ -13,6 +13,7 @@ import { bearer, directory, personClaims, verified } from '../worker/auth.ts'
 import { BOARD_NAME, boardOf, exists } from '../worker/boards.ts'
 import type { BordeauxEnv } from '../worker/env.ts'
 import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
+import { resourceMetadataUrl } from '../worker/oauth.ts'
 import { known, run, ToolError, TOOLS, writes } from './tools.ts'
 import pkg from '../../package.json' with { type: 'json' }
 
@@ -39,42 +40,47 @@ const failed = (id: Message['id'], code: number, message: string, status = 200) 
 function unauthorized(team: Team, description: string): Response {
   return Response.json(
     { error: { code: 'unauthorized', message: description } },
-    { status: 401, headers: { ...HEADERS, 'www-authenticate': `Bearer realm="${team.url}${MCP}", error="invalid_token", error_description="${description.replace(/"/g, "'")}"` } },
+    { status: 401, headers: { ...HEADERS, 'www-authenticate': `Bearer resource_metadata="${resourceMetadataUrl(team)}", error="invalid_token", error_description="${description.replace(/"/g, "'")}"` } },
   )
 }
 
 /** Who the bearer token is, if it's an MCP token from this team's issuer. */
-type Person = { sub: string; login: string; owner: boolean }
+type Person = { sub: string; login: string; owner: boolean; origin?: string }
 
 async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise<Person | Response> {
   const credential = bearer(request)
-  if (!credential) return unauthorized(team, `no token: get one with bdx token --mcp`)
+  if (!credential) return unauthorized(team, 'no token: sign in from your MCP client, or get one with bdx token --mcp')
   try {
     const claims = await verified(env, team, credential, mcpAudience(team))
     const sub = claims.sub ?? ''
     if (!/^user:\d+$/.test(sub)) return unauthorized(team, `this server takes a person's token, not ${sub || 'no subject'}`)
-    return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true }
+    return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true, ...(typeof claims.client_origin === 'string' ? { origin: claims.client_origin } : {}) }
   } catch (error) {
-    if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: get another with bdx token --mcp')
+    if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: sign in again, or get another with bdx token --mcp')
     // Only a token that fails as a token is the client's to fix; a key or directory fault is ours.
     if (error instanceof errors.JOSEError) return unauthorized(team, `this token isn't for ${mcpAudience(team)}: get one with bdx token --mcp`)
     throw error
   }
 }
 
-/** A request from a browser page must come from the team's own origin (MCP's DNS-rebinding rule); a client with no page sends none. */
-function allowedOrigin(request: Request, team: Team): boolean {
+/**
+ * A request from a browser page must come from the team's own origin or, for a token an OAuth
+ * client got, that client's (MCP's DNS-rebinding rule); a client with no page sends none.
+ */
+function allowedOrigin(request: Request, team: Team, person: Person | null): boolean {
   const origin = request.headers.get('origin')
-  return origin === null || origin === new URL(team.url).origin
+  return origin === null || origin === new URL(team.url).origin || (person?.origin !== undefined && origin === person.origin)
 }
 
 export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
-  if (!allowedOrigin(request, team)) return Response.json({ error: { code: 'forbidden', message: 'this origin may not call the MCP server' } }, { status: 403, headers: HEADERS })
+  const forbidden = () => Response.json({ error: { code: 'forbidden', message: 'this origin may not call the MCP server' } }, { status: 403, headers: HEADERS })
+  if (!allowedOrigin(request, team, null) && !bearer(request)) return forbidden()
   // Stateless: no stream for the server to speak first on, and no session to end.
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...HEADERS, allow: 'POST' } })
 
   const person = await personOf(request, env, team)
   if (person instanceof Response) return person
+  if (!allowedOrigin(request, team, person)) return forbidden()
 
   let body: Uint8Array
   try {

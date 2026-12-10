@@ -8,8 +8,15 @@ export default defineConfig({
       // Nothing leaves the test runner: a board's wake of a registrant's URL is answered here, and
       // Slack's Web API as a workspace with nothing in it.
       miniflare: {
-        outboundService: (request: Request) =>
-          new URL(request.url).hostname === 'slack.com' ? Response.json({ ok: true, user_id: 'UBOT', bot_id: 'BBOT', team_id: 'T1', channels: [], messages: [] }) : new Response(null, { status: 202 }), bindings: { BORDEAUX_URL: 'https://board.test', BORDEAUX_GITHUB_ORG: 'acme', GITHUB_CLIENT_ID: 'Iv1.test', BORDEAUX_DEV: '1', BORDEAUX_RUN_TIMEOUT_MS: '300' },
+        // An MCP client's metadata document (spec 10) at client.test.
+        outboundService: (request: Request) => {
+          const url = new URL(request.url)
+          if (url.hostname === 'slack.com') return Response.json({ ok: true, user_id: 'UBOT', bot_id: 'BBOT', team_id: 'T1', channels: [], messages: [] })
+          if (url.hostname === 'client.test' && url.pathname === '/client.json') return Response.json({ client_id: url.toString(), client_name: 'Test Code', redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'] })
+          if (url.hostname === 'client.test') return Response.json({ client_id: 'https://elsewhere.test/client.json', redirect_uris: ['https://elsewhere.test/cb'] })
+          return new Response(null, { status: 202 })
+        },
+        bindings: { BORDEAUX_URL: 'https://board.test', BORDEAUX_GITHUB_ORG: 'acme', GITHUB_CLIENT_ID: 'Iv1.test', BORDEAUX_DEV: '1', BORDEAUX_RUN_TIMEOUT_MS: '300' },
       },
     }),
   ],
