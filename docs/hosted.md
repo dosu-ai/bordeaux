@@ -23,6 +23,7 @@ In the `dosu-ai` org, open **Settings → Developer settings → GitHub Apps →
 | Webhook URL | `https://board.dosu.ai/__bordeaux/github/events` |
 | Webhook secret | a long random string, kept for step 3 |
 | Organization permissions → **Members** | **Read-only** |
+| Account permissions → **Email addresses** | **Read-only**, for auto-connect ([mcp.md](mcp.md#auto-connect)) |
 | Subscribe to events | **Installation target** and **Organization**, for renames |
 | Where can this GitHub App be installed? | **Any account** |
 

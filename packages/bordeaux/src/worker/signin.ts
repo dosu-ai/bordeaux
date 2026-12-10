@@ -68,7 +68,7 @@ export async function signInCallback(request: Request, env: BordeauxEnv, team: T
   })
   const answer = (await exchanged.json().catch(() => ({}))) as { access_token?: string; error_description?: string }
   if (!answer.access_token) return failed(502, `GitHub gave no token: ${answer.error_description ?? exchanged.status}`)
-  const who = await member(fetch, team, answer.access_token)
+  const who = await member(env, fetch, team, answer.access_token)
   if (who instanceof Response) return failed(who.status, ((await who.json()) as { error_description: string }).error_description)
   return { flow, headers, who }
 }

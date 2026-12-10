@@ -8,7 +8,8 @@ by the same names and arguments, acting as that person.
 **Part 1 built** (2026-12-09, [QUESTIONS Q15](../QUESTIONS.md#q15)): `/mcp` and the 20 tools,
 signed in with a token from `bdx token --mcp` ([docs/mcp.md](../docs/mcp.md)). **Part 2 built**
 (2026-12-10): the OAuth sign-in ([Signing in](#signing-in)), so claude.ai can add the server as a
-connector; the per-call session check (`sid`) is not built yet.
+connector; the per-call session check (`sid`) is not built yet. **Auto-connect built**
+(2026-12-10): a Claude organization's members connect with no sign-in ([Auto-connect](#auto-connect)).
 
 ## Why
 
@@ -260,6 +261,45 @@ client ──POST /mcp, Bearer <access>─────────────�
 in KV, and issues tokens of its own shape, where bordeaux already has an issuer, a JWKS, and
 sessions in the DirectoryDO. So the endpoints are bordeaux's, in `oauth.ts`, beside the broker's
 own.
+
+## Auto-connect
+
+Claude's auto-connect is its [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth)
+(read 2026-12-10), the MCP enterprise-managed authorization extension: an organization's Claude
+signs an identity assertion (ID-JAG) for one of its members and trades it at the token endpoint
+with the JWT bearer grant (RFC 7523), with no browser and no consent. Decided with the person
+who asked, 2026-12-10: build it, and find members by the addresses GitHub verified for them.
+
+| Question | Decision |
+| --- | --- |
+| Whose assertions? | **A Claude organization's only** (`https://identity.anthropic.com/issuers/<id>`). An identity provider's would name people by its own `sub`, which bordeaux has no record of: GitHub is its only sign-in. |
+| Who trusts an issuer? | **The team**, in its DirectoryDO (`bx_issuers`). Only the team's owners add or remove one, as with a hosted team's sync, never a service token: `bdx trusted-issuers add <url>` and `rm <url>`, `/admin/trusted-issuers`, as service tokens are made. |
+| Tenant ID? | **None.** Each team has its own issuer and host, so an assertion's `aud` names the team. |
+| Who is the member? | **The person GitHub verified the assertion's `email` for**, at a sign-in to this team. Each GitHub sign-in (device flow and web flow) reads `/user/emails` with the person's token, once, and keeps the verified addresses (`bx_emails`), in place of what their last sign-in kept. A Claude account's address isn't trusted by itself: Claude's docs say to sign in by email only when the service verified it. |
+| Still in the org? | **Checked as a renewal is** (`renewed`): again through the App once the last check is 12 hours old. A person the check refuses, here or at a refresh, loses their addresses, and a refresh's check updates them. |
+| What does Claude get? | **An hour's token** to `<team URL>/mcp`, as an OAuth sign-in's, and **no refresh token**: Claude trades a new assertion when it runs out. |
+
+The checks, in Claude's docs' order (`src/worker/assertion.ts`): `iss` is one the team trusts,
+matched in full, before any key is fetched; its keys come from `<iss>/.well-known/openid-configuration`,
+whose `issuer` must be `iss`, and its `jwks_uri` (jose's remote key set, per isolate); ES256 or
+RS256; `typ` is `oauth-id-jag+jwt`; `aud` is the team's issuer alone; `client_id` is the
+request's, and a client named by its metadata document; `sub` and `jti` are present; `exp`, `iat`,
+and `nbf` within 60 s of skew; each `resource`, in the claim and the request, is `<team URL>/mcp`,
+ignoring a trailing slash and the host's case; and each `jti` is taken once (`bx_assertions`),
+checked last, after the member is found, so a refused assertion isn't spent. A missing `assertion` or `client_id` is `invalid_request`, a client
+with no metadata document that answers `invalid_client`, a wrong resource `invalid_target`, an
+address no one linked or a person the org check refuses `access_denied`, and any other failure
+`invalid_grant`, whose description Claude shows
+the admin on **Test connection**.
+
+- **The App** needs the account permission **Email addresses: read** for `/user/emails`. Without
+  it GitHub answers 403, the sign-in goes on, and the addresses kept before stay.
+- **Owners.** An owner's auto-connect token keeps their owner record at least an hour; a record a
+  longer sign-in set is never cut short (`setOwner` keeps the later time).
+- **Not built:** Claude's express admin setup (the `ema_issuer:manage` scope, a consent for
+  owners, and a `PUT` of the issuer), so an owner runs `bdx trusted-issuers add` instead; and a
+  check that no other hosted team trusts the same issuer, which matters less here: a team's
+  assertions are made out to its own host and name only people who signed in to it.
 
 ## The server
 
