@@ -5,7 +5,7 @@ This product includes software from vercel/board (https://github.com/vercel/boar
 licensed under the Apache License, Version 2.0. The files under
 packages/bordeaux/src/upstream/ that don't begin with "SHIM (bordeaux)" are copied
 unchanged from vercel/board's packages/board/src/ at commit
-84be5cab0168002f5697a65050b5e82d586f145c (@vercel/board 0.71.1).
+08c58bc8448c6791d99c4841efc4fb0d3ccc473f (@vercel/board 0.74.0).
 src/engine/engine.ts ports functions from that commit's src/server/a2.ts and
 src/server/writes.ts, and names each original.
 skills/board/, which ships as the board plugin for Claude Code, is adapted from that

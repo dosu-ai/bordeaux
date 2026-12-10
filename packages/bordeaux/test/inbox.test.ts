@@ -101,4 +101,21 @@ describe('an inbox', () => {
       expect((await readerStore(state.storage, log, { checkpointMax: 50 }).session('reader:test-big').state(counted)).state.arrived).toHaveLength(21)
     })
   })
+  it("brings a task to whoever it's assigned to, also on a board from before tasks reached an inbox", async () => {
+    const person = await tokenFor(220, 'tara')
+    const stub = board('inbox-tasks')
+    await api(person, 'POST', '/admin/boards', { name: 'inbox-tasks' })
+    const owner = await tokenFor(220, 'tara', `${BASE}/b/inbox-tasks`)
+    const task = (await api(owner, 'POST', '/b/inbox-tasks/tasks', { channel: 'jobs', text: 'sort the queue', for: 'bordeaux:user:220+helper' })).body.task
+    // A board from before 0.74 kept no table of whom tasks were for: it's worked out from the log when the board starts.
+    await runInDurableObject(stub, async (instance, state) => {
+      state.storage.sql.exec('drop table bx_assigned')
+      ;(instance as any).env = { ...(instance as any).env, CF_VERSION_METADATA: { id: 'v1', tag: '', timestamp: '2026-11-01T00:00:00.000Z' } }
+    })
+    await stub.call('channels', {} as never, {}, 'inbox-tasks', { id: 'v2', timestamp: '2026-11-25T00:00:00.000Z' })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    // The helper never wrote and nothing names it: the task alone brings its thread.
+    const items = (await api(owner, 'GET', '/b/inbox-tasks/me/inbox', undefined, { 'x-board-profile': 'helper' })).body.items
+    expect(items.map((item: { thread: string; reasons: string[]; unreadTask: string | null }) => [item.thread, item.reasons, item.unreadTask])).toEqual([[task.id, ['task'], 'assigned']])
+  })
 })

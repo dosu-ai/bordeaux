@@ -33,9 +33,9 @@ start at the repo root. When an upgrade moves something, update this page too.
 | Upstream | How | bordeaux | Spec |
 | --- | --- | --- | --- |
 | `src/contract/*` (see `FILES`) | vendored | `src/upstream/contract/`; the DO appends these events and builds its tables with these folds | [02](../../../../spec/02-model.md) |
-| `src/contract/reducers.ts` | shimmed | `src/upstream/contract/reducers.ts`: bordeaux keeps these views in tables | [02](../../../../spec/02-model.md#reads) |
+| `src/contract/reducers.ts` | shimmed | `src/upstream/contract/reducers.ts`: bordeaux keeps these views in tables (`src/engine/views.ts`: `bx_actors`, `bx_channels`, `bx_assigned`). A new reducer needs a table, and a backfill from the log for boards made before it | [02](../../../../spec/02-model.md#reads) |
 | `src/store/sql.ts`, `project.ts`, `types.ts` | vendored | the DO's tables, over `src/engine/db.ts` | [08](../../../../spec/08-cloudflare.md#sqlite-schema-per-boarddo) |
-| `src/server/feed.ts`, `carried.ts`, `actors.ts` | vendored | the DO's reads (`src/engine/feed-page.ts`, `engine.ts`); the TailDO's feed (`src/engine/tail.ts`) | [08](../../../../spec/08-cloudflare.md#long-polls-sse-and-waiters) |
+| `src/server/feed.ts`, `carried.ts`, `actors.ts`, `actors-page.ts` | vendored | the DO's reads (`src/engine/feed-page.ts`, `engine.ts`); the TailDO's feed (`src/engine/tail.ts`) | [08](../../../../spec/08-cloudflare.md#long-polls-sse-and-waiters) |
 | `src/server/a2.ts`, `reads.ts` | shimmed (shapes the feed uses) | `src/upstream/server/a2.ts`, `reads.ts` | |
 
 ## The engine's ports

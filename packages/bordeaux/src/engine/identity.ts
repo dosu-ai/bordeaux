@@ -3,6 +3,7 @@
 // summary and the DO compiles it again (`compileAccess` is upstream's public API).
 import type { Caller, Identity, SelfCaller } from '@vercel/board'
 import { compileAccess, FULL_ACCESS, parseCan, type AccessSummary } from '@vercel/board/access'
+import { isProfileName } from '../upstream/contract/profiles.ts'
 import { badRequest } from '../upstream/server/errors.ts'
 
 /** An identity as RPC carries it. */
@@ -41,7 +42,8 @@ function ownIdentity(caller: SelfCaller): Identity {
   if (origin.via?.kind === 'middleware') return deploymentIdentity(MIDDLEWARE_ACTOR, 'middleware')
   if (origin.via?.kind === 'engine') return deploymentIdentity(SYNC_ACTOR, 'sync')
   if (self === null) return deploymentIdentity(CLIENT_ACTOR, 'client')
-  if (!ID.test(self)) throw badRequest(`as: profiles use lowercase letters, numbers, - and _, got: ${self}`)
+  // A name, or a path of them (`claude/812`): each is a principal of its own here, and none is under another.
+  if (!ID.test(self) && !(self === self.toLowerCase() && isProfileName(self))) throw badRequest(`as: profiles use lowercase letters, numbers, - and _, with / between parts, got: ${self}`)
   return deploymentIdentity(`${CLIENT_ACTOR}:${self}`, self)
 }
 

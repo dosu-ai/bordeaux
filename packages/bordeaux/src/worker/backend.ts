@@ -3,6 +3,7 @@
 import { retried } from '../engine/reload.ts'
 import { HttpError, type Backend, type BoardBinding, type Caller, type Discovery, type Me } from '@vercel/board'
 import { identityOf, toWire } from '../engine/identity.ts'
+import { actorAbove } from '../upstream/contract/profiles.ts'
 import type { Envelope } from '../engine/do.ts'
 import type { BordeauxEnv } from './env.ts'
 import { directory } from './auth.ts'
@@ -11,7 +12,7 @@ import { Lru } from './lru.ts'
 import { boardUrl, type Team } from './team.ts'
 
 /** The upstream version bordeaux speaks the protocol of (spec 00). */
-export const UPSTREAM_VERSION = '0.71.1'
+export const UPSTREAM_VERSION = '0.74.0'
 
 /** Every protocol method, as upstream's src/api/protocol.ts lists them at the pinned commit. */
 const METHODS = 'discovery me inboxItems inboxEvents addInboxItem removeInboxItem markInboxItem snoozeInboxItem follow unfollow follows channels createChannel actors channelMessages threads message post posted edit delete react label schedule schedules cancelSchedule createSync syncs removeSync tasks createTask createTasks createdTasks claimReadyTask claimTask renewTask releaseTask completeTask failTask blockTask unblockTask reopenTask assignTask setTaskNeeds cancelTask grants createGrant createGrants updateGrant explain revokeGrant schemas schema createSchema upload attachment uploadStart uploadFinish watchers register matches ack events typing readSource joinSource synced linked syncImport syncReceipt syncThread syncFind syncCopies inboxPush inboxNext inboxAck inbox'.split(' ')
@@ -68,13 +69,15 @@ export function durable(env: BordeauxEnv, current: () => Team, name: string | nu
 
   const me = async (caller: Caller): Promise<Me> => {
     const { principal, author, actor } = identityOf(caller)
+    // A profile under another that sends no avatar shows the nearest one above it, as its writes do: one DO call, for such a profile only.
+    const inherits = actor.avatar === null && actorAbove(actor.id) !== null
     return {
       actor: actor.id,
       principal: principal.id,
       kind: actor.kind,
       handle: actor.handle,
       name: actor.name,
-      avatar: actor.avatar,
+      avatar: inherits ? await stub().avatarAbove(actor.id) : actor.avatar,
       profile: author.profile,
       ...(actor.via ? { via: { ...actor.via } } : {}),
       expiresAt: principal.expiresAt?.toISOString() ?? null,

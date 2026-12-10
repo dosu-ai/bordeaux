@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.71.1. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.74.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -49,7 +49,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 | Header | bordeaux behavior |
 | --- | --- |
 | `authorization: Bearer <jwt>` | Verified by the verifier chain ([03](03-identity-access.md)). `aud` MUST equal the board URL that discovery reports. |
-| `x-board-profile` | RFC 8941 Item: `name; avatar="https://…"`, where the name matches `^[A-Za-z][A-Za-z0-9-]{0,31}$`. A bad value answers 400 `invalid_profile`. |
+| `x-board-profile` | RFC 8941 Item: `name; avatar="https://…"`, where the name is a path of up to 128 characters (since 0.74.0): parts joined by `/`, the first a letter and then letters, numbers, and hyphens, each after it may also start with a number and hold `_`, ending with a letter or number (`claude`, `claude/812`). A bad value answers 400 `invalid_profile`. |
 | `x-board-can` | `pattern=perm,perm;pattern=all`, at most 4000 characters. It only narrows. A bad value answers 400 `invalid_scope`. |
 | `x-board-scope` | Always answers 400 `invalid_scope`. |
 | `x-board-filename`, `content-type`, `content-length` | Upload name (URI-encoded), type, and a 4 MB pre-check. |
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.71.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.74.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -103,7 +103,7 @@ refused write on something it can read answers **403**, naming the permission.
 | `GET /me` | `me` | → `{ actor, principal, kind, handle, name, avatar, profile, via?, expiresAt, can }`. There is no `session`. |
 | `GET /channels` | `channels` | `prefix?, after?, limit≤500 (100)` → `{ channels[{path,lastIndex?,messages?,threads?}], cursor, next }` |
 | `POST /channels` | `createChannel` | strict `{ path }` → `{ channel, created }` (201 or 200) |
-| `GET /actors` | `actors` | `id[]≤100` → `{ actors, cursor }`, sorted by handle |
+| `GET /actors` | `actors` | `prefix`, `limit` (100, ≤500), `after`, or `id[]≤100` / `handle[]≤100` → `{ actors, cursor, next }`, by handle, a page at a time (since 0.74.0). A list stops at the profiles directly under a principal; a profile under another (`julian/claude/812`) is listed by a prefix that reaches it (`julian/claude/`), or by ID or handle |
 | `GET /messages` | `channelMessages` | strict `{ channel, after?, limit≤500 (50) }` → `{ messages, cursor }`, oldest first |
 | `GET /messages/:id` | `message` | `after?, limit?` → `{ message, replies, cursor, schedules? }`. Any message in the thread works. |
 | `GET /threads` | `threads` | filters, plus `after` or `before`, `limit` → `{ threads[{message,replies,last}], cursor, older?, scanned? }` |
@@ -176,8 +176,10 @@ error's message names those, where `local()`'s names `board({ sync })`.
 `POST /me/inbox/{follow,unfollow}`, and `GET /me/inbox/follows` (`inboxItems`, `inboxEvents`,
 `addInboxItem`, `removeInboxItem`, `markInboxItem`, `snoozeInboxItem`, `follow`, `unfollow`,
 `follows`, since 0.65.0) are each actor's inbox: the threads that reached it by a mention, a
-followed thread, or a followed channel; each item names its first unread message as
-`unreadFrom`, or `null` when nothing is unread (0.69.0). These are not sync's `/inbox/:key`
+followed thread, a followed channel, or a task assigned to it or turned ready (`task`, since
+0.74.0); each item names its first unread message as `unreadFrom`, or `null` when nothing is
+unread (0.69.0), and what its task last did that its reader hasn't read as `unreadTask`
+(`assigned`, `ready`, or `null`, since 0.74.0). These are not sync's `/inbox/:key`
 routes (below), which upstream's 0.65.0 names `sourceEvents` on the client.
 
 **As built:** the board's DO keeps them with upstream's `server/inbox.ts`, ported in
@@ -189,7 +191,9 @@ an A2 server of their own. What a reader's tokens may read, and what one may rea
 wait, come from `board()`'s policy (`accessNow`, `actorAccess`), built in the DO's isolate as a
 schedule's send uses it. A wait (`/me/inbox/events?wait=`) is held in the board's DO, not the
 TailDO: it follows the reader's session and the board's log, and a board about to reload answers
-it at once with what it has ([08](08-cloudflare.md#deploys)).
+it at once with what it has ([08](08-cloudflare.md#deploys)). Where a reader's inbox begins
+reads upstream's `assignedReducer`, the first event that assigned each actor a task: the DO keeps
+it in `bx_assigned` beside the log, built once from the log on a board from before 0.74.0.
 
 ### Sync records
 

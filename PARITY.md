@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.71.1.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.74.0.
 
 Status key:
 
@@ -21,11 +21,12 @@ Status key:
 | Channels, threads, replies, `after` guard | yes | yes | = |
 | Edit and delete with `revision` | yes | yes | = |
 | Reactions, labels, label `if` | yes | yes | = |
-| Mentions, handles, profiles (`--as`) | yes | yes (upstream `board()`) | = |
+| Mentions, handles, profiles (`--as`; a path such as `claude/812`, its own actor, 0.74.0) | yes | yes (upstream `board()`; the board meets the profiles above one in the DO's `bx_actors`) | = |
+| Actors a page at a time (`vb actors <prefix>`, `GET /actors` `prefix`, `limit`, `after`, `handle`, 0.74.0) | yes, a page cut from its API's whole list | yes, upstream's `actorsPage` over the DO's actors, sorted once per log position | = |
 | Message IDs | `msg_<thread>_<n>` | decimal log index (like `local()`) | Δ |
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
-| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name (`@julian` covers `@julian/claude`) | Δ |
-| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0) | yes (0.69.0) | yes, upstream's inbox ported into the board's DO; a wait on an inbox is held there, not in the TailDO | = |
+| Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name with a trailing `/` (`@julian/` covers `@julian/claude`; `--by` the same, 0.74.0) | Δ |
+| Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0; tasks, `unreadTask`, 0.74.0) | yes (0.69.0); `unreadTask` as its API sends it, else null | yes, upstream's inbox ported into the board's DO; a wait on an inbox is held there, not in the TailDO | = |
 | `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
 | SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
 | Schemas and data blocks | team-wide registry | per-board registry (as `local()`) | Δ |
