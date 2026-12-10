@@ -6,8 +6,8 @@
 // that address for them at a sign-in to this team (`linkEmails`).
 import { createRemoteJWKSet, decodeJwt, errors, jwtVerify, type JWTPayload } from 'jose'
 import { readCapped } from '../upstream/server/routing.ts'
-import { directory, personClaims, personId } from './auth.ts'
-import { MCP_TTL, renewed } from './broker.ts'
+import { directory } from './auth.ts'
+import { accessFor, MCP_TTL, renewed } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import { Lru } from './lru.ts'
 import { clientOf, oauthError } from './oauth.ts'
@@ -24,13 +24,13 @@ const DISCOVERY_MAX = 16 * 1024
 
 type Fetch = typeof fetch
 
-/** Each issuer's key set, as this isolate found it from the issuer's discovery document. */
-const keySets = new Lru<string, { set: ReturnType<typeof createRemoteJWKSet>; until: number }>(200)
+/** Each issuer's key set, as this isolate found it from the issuer's discovery document: jose keeps the keys fresh. */
+const keySets = new Lru<string, ReturnType<typeof createRemoteJWKSet>>(200)
 
 /** The issuer's key set, from `<iss>/.well-known/openid-configuration`, whose `issuer` must be `iss`. */
 async function keysOf(iss: string, send: Fetch): Promise<ReturnType<typeof createRemoteJWKSet> | string> {
   const kept = keySets.get(iss)
-  if (kept && kept.until > Date.now()) return kept.set
+  if (kept) return kept
   let response: Response
   try {
     response = await send(`${iss}/.well-known/openid-configuration`, { headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(5000) })
@@ -49,7 +49,7 @@ async function keysOf(iss: string, send: Fetch): Promise<ReturnType<typeof creat
   if (!jwks || jwks.protocol !== 'https:') return `${iss}'s discovery document has no HTTPS jwks_uri`
   // jose fetches the keys again for an unknown kid, at most every 30 s.
   const set = createRemoteJWKSet(jwks, { timeoutDuration: 5000, cooldownDuration: 30_000, cacheMaxAge: 10 * 60_000 })
-  keySets.set(iss, { set, until: Date.now() + 5 * 60_000 })
+  keySets.set(iss, set)
   return set
 }
 
@@ -71,7 +71,8 @@ const invalid = (description: string) => oauthError(400, 'invalid_grant', descri
 export async function exchange(env: BordeauxEnv, team: Team, body: Record<string, string | undefined>, send: Fetch = fetch): Promise<Response> {
   if (!body.assertion || !body.client_id) return oauthError(400, 'invalid_request', 'assertion and client_id are required')
   const audience = mcpAudience(team)
-  if (body.resource !== undefined && resourceOf(body.resource) !== resourceOf(audience)) return oauthError(400, 'invalid_target', `resource: this server signs in to ${audience} only`)
+  const ours = resourceOf(audience)
+  if (body.resource !== undefined && resourceOf(body.resource) !== ours) return oauthError(400, 'invalid_target', `resource: this server signs in to ${audience} only`)
 
   let unverified: JWTPayload
   try {
@@ -82,7 +83,7 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
   // 1. Issuer: one this team trusts, matched in full, before any key is fetched.
   const iss = unverified.iss
   const dir = directory(env, team)
-  const trusted = typeof iss === 'string' && (await dir.issuers()).some((found) => found.issuer === iss)
+  const trusted = typeof iss === 'string' && (await dir.trusts(iss))
   if (!trusted) return invalid(`this board doesn't trust the issuer ${typeof iss === 'string' ? iss : '(none)'}: an owner adds it with bdx auto-connect add`)
 
   // 2-8. Keys from the issuer's discovery document; signature, type, audience, time.
@@ -113,9 +114,8 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
   // 10. Resource: each one the assertion names is this server.
   if (claims.resource !== undefined) {
     const named = Array.isArray(claims.resource) ? claims.resource : [claims.resource]
-    if (named.length === 0 || !named.every((value) => typeof value === 'string' && resourceOf(value) === resourceOf(audience))) return oauthError(400, 'invalid_target', `the assertion is for another server than ${audience}`)
+    if (named.length === 0 || !named.every((value) => typeof value === 'string' && resourceOf(value) === ours)) return oauthError(400, 'invalid_target', `the assertion is for another server than ${audience}`)
   }
-  if (typeof claims.jti !== 'string' || !claims.jti) return invalid('the assertion has no jti')
 
   // The member: the person GitHub verified this address for, at a sign-in to this team.
   const email = typeof claims.email === 'string' ? claims.email.toLowerCase() : ''
@@ -130,9 +130,8 @@ export async function exchange(env: BordeauxEnv, team: Team, body: Record<string
   }
   if (now.checkedAt !== link.checkedAt) await dir.checkedLink(link.id, now.owner, now.checkedAt)
   // 9. Replay: each jti once, until it can't verify any more. Last, so a refused one isn't spent.
-  if (!(await dir.firstUse(`${iss} ${claims.jti}`, (Number(claims.exp) + SKEW_S) * 1000))) return invalid('that assertion was already used')
+  if (!(await dir.firstUse(`${iss} ${String(claims.jti)}`, (Number(claims.exp) + SKEW_S) * 1000))) return invalid('that assertion was already used')
 
-  const { token } = await dir.mint(personClaims(`user:${now.id}`, now.login, now.owner), MCP_TTL, team.url, audience)
-  await dir.setOwner(personId(now.id), now.owner, Date.now() + MCP_TTL * 1000)
-  return Response.json({ access_token: token, token_type: 'Bearer', expires_in: MCP_TTL }, { headers: { 'cache-control': 'no-store', ...CORS } })
+  const { token, ttl } = await accessFor(env, team, now, audience, Date.now() + MCP_TTL * 1000)
+  return Response.json({ access_token: token, token_type: 'Bearer', expires_in: ttl }, { headers: { 'cache-control': 'no-store', ...CORS } })
 }

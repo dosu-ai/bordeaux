@@ -24,23 +24,35 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
 type Fetch = typeof fetch
 
-const github = (send: Fetch, path: string, token: string) =>
-  send(`https://api.github.com${path}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' } })
+const github = (send: Fetch, path: string, token: string, signal?: AbortSignal) =>
+  send(`https://api.github.com${path}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' }, signal })
 
-/** Who a GitHub token belongs to, and whether they're a member (and an owner) of the team's org. */
-export async function member(send: Fetch, team: Team, token: string): Promise<{ id: string; login: string; owner: boolean } | Response> {
+/**
+ * Who a GitHub token belongs to, and whether they're a member (and an owner) of the team's org.
+ * A member's verified addresses are kept for auto-connect (`linkEmails`).
+ */
+export async function member(env: BordeauxEnv, send: Fetch, team: Team, token: string): Promise<{ id: string; login: string; owner: boolean } | Response> {
   const user = await github(send, '/user', token)
   if (!user.ok) return oauthError(502, 'server_error', `GitHub didn't say who signed in: ${user.status}`)
   const { id, login } = (await user.json()) as { id: number; login: string }
   // A personal team's one person is the account itself, and its owner (spec 09).
-  if (team.person !== undefined) return String(id) === team.person ? { id: String(id), login, owner: true } : oauthError(403, 'access_denied', `${login} can't sign in to a personal board: only its owner can`)
+  if (team.person !== undefined) {
+    if (String(id) !== team.person) return oauthError(403, 'access_denied', `${login} can't sign in to a personal board: only its owner can`)
+    return linked(env, team, { id: String(id), login, owner: true }, token, send)
+  }
   const org = team.org
   if (!org) return oauthError(500, 'server_error', "this board has no GitHub org to check members against: set BORDEAUX_GITHUB_ORG")
   // Outside collaborators aren't members, as on Vercel (decided, Q2a).
   const found = await github(send, `/user/memberships/orgs/${encodeURIComponent(org)}`, token)
   const membership = found.ok ? ((await found.json()) as { state?: string; role?: string }) : null
   if (membership?.state !== 'active') return oauthError(403, 'access_denied', `${login} isn't a member of ${org} on GitHub`)
-  return { id: String(id), login, owner: ownerOf(team, login, membership.role) }
+  return linked(env, team, { id: String(id), login, owner: ownerOf(team, login, membership.role) }, token, send)
+}
+
+/** A member, once their addresses are kept. */
+async function linked<T extends { id: string; login: string; owner: boolean }>(env: BordeauxEnv, team: Team, who: T, token: string, send: Fetch): Promise<T> {
+  await linkEmails(env, team, who, token, send)
+  return who
 }
 
 /** The most pages of a person's addresses read: 1,000 addresses. */
@@ -51,13 +63,13 @@ const EMAIL_PAGES = 10
  * them by (spec 10). It needs the App's "Email addresses" permission: without it, GitHub refuses,
  * and the addresses kept before stay. It never stops a sign-in.
  */
-export async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch = fetch): Promise<void> {
+async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch): Promise<void> {
   try {
     // Every page, in at most 5 s, bodies included: the sign-in waits on it. Any page refused keeps what was kept.
     const deadline = AbortSignal.timeout(5000)
     const verified: string[] = []
     for (let page = 1; page <= EMAIL_PAGES; page++) {
-      const found = await send(`https://api.github.com/user/emails?per_page=100&page=${page}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' }, signal: deadline })
+      const found = await github(send, `/user/emails?per_page=100&page=${page}`, token, deadline)
       if (!found.ok) return
       const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
       if (!Array.isArray(emails)) return
@@ -94,14 +106,19 @@ export async function renewed(env: BordeauxEnv, team: Team, session: Session, se
 
 /** A sign-in's tokens: a short access token made out to `audience` (the default board's when it's left out), and the refresh token that renews it. */
 export async function tokensFor(env: BordeauxEnv, team: Team, session: Session, audience: string | undefined) {
+  const { token, expiresAt, ttl } = await accessFor(env, team, session, audience, session.expiresAt)
+  const refresh = await directory(env, team).startSession(session)
+  return { access: token, expiresAt, ttl, refresh }
+}
+
+/** A person's access token alone, made out to `audience`, recording them as an owner (or not) until `ownerUntil`. */
+export async function accessFor(env: BordeauxEnv, team: Team, person: { id: string; login: string; owner: boolean }, audience: string | undefined, ownerUntil: number) {
   const dir = directory(env, team)
   // A token for the MCP server lasts an hour: a client renews it, and it reaches every board (spec 10).
   const ttl = audience === mcpAudience(team) ? MCP_TTL : ACCESS_TTL
-  const claims = personClaims(`user:${session.id}`, session.login, session.owner)
-  const { token, expiresAt } = await dir.mint(claims, ttl, team.url, audience)
-  const refresh = await dir.startSession(session)
-  await dir.setOwner(personId(session.id), session.owner, session.expiresAt)
-  return { access: token, expiresAt, ttl, refresh }
+  const { token, expiresAt } = await dir.mint(personClaims(`user:${person.id}`, person.login, person.owner), ttl, team.url, audience)
+  await dir.setOwner(personId(person.id), person.owner, ownerUntil)
+  return { token, expiresAt, ttl }
 }
 
 /** The board's tokens for a sign-in, as the token endpoint answers them. */
@@ -162,8 +179,9 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
     if (session === 'other_client') return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
     if (!session) return oauthError(401, 'invalid_grant', 'that sign-in has ended: sign in again')
     const next = await renewed(env, team, session, send)
-    // What a check found holds for the person's auto-connect too: a demoted owner stays demoted there.
+    // What a check found holds for the person's auto-connect too: a demoted owner stays demoted there, and one who left is unlinked.
     if (!(next instanceof Response) && next.checkedAt !== session.checkedAt) await directory(env, team).checkedLink(next.id, next.owner, next.checkedAt)
+    if (next instanceof Response && next.status === 403) await directory(env, team).unlink(session.id)
     return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }
   if (body.grant_type === JWT_BEARER) return exchange(env, team, body, send)
@@ -179,8 +197,7 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   const answer = (await polled.json()) as { access_token?: string; error?: string; error_description?: string; interval?: number }
   // Still waiting on the person, too fast, expired, or refused: the client goes on as GitHub says.
   if (!answer.access_token) return oauthError(400, answer.error ?? 'invalid_grant', answer.error_description ?? 'GitHub gave no token', answer.interval ? { interval: answer.interval } : {})
-  const who = await member(send, team, answer.access_token)
+  const who = await member(env, send, team, answer.access_token)
   if (who instanceof Response) return who
-  await linkEmails(env, team, who, answer.access_token, send)
   return issue(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, audience)
 }

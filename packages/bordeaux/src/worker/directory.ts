@@ -69,6 +69,7 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     ctx.storage.sql.exec('create table if not exists bx_emails (email text primary key, id text not null, login text not null, owner integer not null, checked_at integer not null)')
     ctx.storage.sql.exec('create index if not exists bx_emails_id on bx_emails (id)')
     ctx.storage.sql.exec('create table if not exists bx_assertions (key text primary key, until integer not null)')
+    ctx.storage.sql.exec('create index if not exists bx_assertions_until on bx_assertions (until)')
   }
 
   /** Marks the rows changed: a version later than any before it. */
@@ -171,6 +172,11 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
       .exec<{ issuer: string; by: string; created_at: number }>('select * from bx_issuers order by created_at, issuer')
       .toArray()
       .map((row) => ({ issuer: row.issuer, by: row.by, created_at: new Date(Number(row.created_at)).toISOString() }))
+  }
+
+  /** Whether the team trusts an issuer, matched in full. */
+  async trusts(issuer: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec('select 1 from bx_issuers where issuer = ?', issuer).toArray().length > 0
   }
 
   /** Trusts an issuer: false for one already trusted. */

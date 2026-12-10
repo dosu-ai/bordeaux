@@ -481,12 +481,14 @@ async function autoConnect(url: string, args: string[]) {
     return
   }
   if ((action === 'add' || action === 'rm') && issuer) {
-    const done = action === 'add' ? await asYou(url, 'POST', '/admin/auto-connect', { issuer }) : await asYou(url, 'DELETE', `/admin/auto-connect?${new URLSearchParams({ issuer })}`)
+    if (action === 'add') {
+      const done = await asYou(url, 'POST', '/admin/auto-connect', { issuer })
+      return void process.stdout.write(json ? `${JSON.stringify(done)}\n` : done.added ? `trusting ${issuer}\n` : `already trusting ${issuer}\n`)
+    }
+    const done = await asYou(url, 'DELETE', `/admin/auto-connect?${new URLSearchParams({ issuer })}`)
     if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
-    if (action === 'add') process.stdout.write(done.added ? `trusting ${issuer}\n` : `already trusting ${issuer}\n`)
-    else if (!done.removed) fail(`${issuer} isn't a trusted issuer here: bdx auto-connect lists them`)
-    else process.stdout.write(`no longer trusting ${issuer}\n`)
-    return
+    if (!done.removed) fail(`${issuer} isn't a trusted issuer here: bdx auto-connect lists them`)
+    return void process.stdout.write(`no longer trusting ${issuer}\n`)
   }
   fail('usage: bdx auto-connect [list] | add <issuer url> | rm <issuer url>')
 }

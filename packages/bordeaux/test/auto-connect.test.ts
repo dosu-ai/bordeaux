@@ -29,7 +29,7 @@ async function exchange(signed: string, params: Record<string, string> = {}) {
 
 /** A board that trusts ISSUER, and Ada, who signed in once with ada@acme.dev verified on GitHub. */
 async function setUp() {
-  const owner = await tokenFor(1, 'owner')
+  const owner = ((await (await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 1, login: 'owner', owner: true }) })).json()) as { access_token: string }).access_token
   expect((await api(owner, 'POST', '/admin/auto-connect', { issuer: ISSUER })).status).toBe(200)
   await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 801, login: 'ada', emails: ['Ada@Acme.dev', 'ada@home.test'] }) })
   return owner
@@ -183,10 +183,14 @@ describe('auto-connect: an identity assertion for the MCP server (spec 10)', () 
   it("lists the team's issuers, and takes only a Claude organization's", async () => {
     const owner = await setUp()
     const listed = await api(owner, 'GET', '/admin/auto-connect')
-    expect(listed.body).toMatchObject({ issuers: [{ issuer: ISSUER, by: 'bordeaux:user:1' }], resource: MCP })
+    expect(listed.body).toMatchObject({ issuers: [{ issuer: ISSUER, by: 'bordeaux:user:1' }] })
     expect((await api(owner, 'POST', '/admin/auto-connect', { issuer: ISSUER })).body.added).toBe(false)
     for (const issuer of ['https://evil.test/issuers/iss_test', 'http://identity.anthropic.com/issuers/iss_test', 'https://identity.anthropic.com/issuers/a/b', 'https://identity.anthropic.com.evil.test/issuers/x'])
       expect((await api(owner, 'POST', '/admin/auto-connect', { issuer })).status, issuer).toBe(400)
     expect((await api(owner, 'POST', '/admin/auto-connect', null)).status).toBe(400)
+    // Only an owner changes them, however much a token manages.
+    const member = await tokenFor(2, 'member')
+    expect((await api(member, 'GET', '/admin/auto-connect')).status).toBe(200)
+    expect((await api(member, 'POST', '/admin/auto-connect', { issuer: OTHER_ISSUER })).status).toBe(403)
   })
 })
