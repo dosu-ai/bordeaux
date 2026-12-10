@@ -468,6 +468,29 @@ async function tokens(url: string, args: string[]) {
   fail('usage: bdx tokens create --service <name> [--env <env>] | list | revoke <id>')
 }
 
+/** `bdx auto-connect [list] | add <issuer> | rm <issuer> [--json]`: the Claude organizations whose members connect with no sign-in (spec 10). */
+async function autoConnect(url: string, args: string[]) {
+  const [, action = 'list', issuer] = positionals(args)
+  const json = args.includes('--json')
+  if (action === 'list') {
+    const found = (await asYou(url, 'GET', '/admin/auto-connect')) as { issuers: { issuer: string; by: string; created_at: string }[] }
+    if (json) return void process.stdout.write(`${JSON.stringify(found)}\n`)
+    if (found.issuers.length === 0) return void process.stderr.write("no trusted issuers: bdx auto-connect add <issuer url from Claude's auto-connect setup>\n")
+    const width = Math.max(...found.issuers.map((row) => row.issuer.length))
+    for (const row of found.issuers) process.stdout.write(`${row.issuer.padEnd(width)}  ${row.created_at.slice(0, 10)}  by ${row.by}\n`)
+    return
+  }
+  if ((action === 'add' || action === 'rm') && issuer) {
+    const done = action === 'add' ? await asYou(url, 'POST', '/admin/auto-connect', { issuer }) : await asYou(url, 'DELETE', `/admin/auto-connect?${new URLSearchParams({ issuer })}`)
+    if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
+    if (action === 'add') process.stdout.write(done.added ? `trusting ${issuer}\n` : `already trusting ${issuer}\n`)
+    else if (!done.removed) fail(`${issuer} isn't a trusted issuer here: bdx auto-connect lists them`)
+    else process.stdout.write(`no longer trusting ${issuer}\n`)
+    return
+  }
+  fail('usage: bdx auto-connect [list] | add <issuer url> | rm <issuer url>')
+}
+
 /** The words `bdx sync` takes for a hosted team's rows; anything else is upstream's `sync` (a thread's, or since 0.58.0 a sync the board runs). */
 const SYNC_ACTIONS = new Set(['add', 'rm', 'list', 'link'])
 
@@ -566,6 +589,8 @@ bordeaux:
   redactions                          what's been redacted, and why
   tokens create --service <name>      a service's token, up to 90 days [--env <env>] [--ttl 30d]
   tokens list | revoke <id>           the service tokens, and revoking one
+  auto-connect [list]                 Claude orgs whose members auto-connect
+  auto-connect add|rm <issuer url>    trust a Claude org's issuer, or stop
   sync add github <repo> <channel>    hosted: sync a repo into a channel [--mirror]
   sync add linear <team> <channel>    hosted: sync a Linear team, as ENG [--mirror]
   sync add slack <chan> <channel>     hosted: sync C0… or #name [--mirror]
@@ -578,7 +603,7 @@ board commands (upstream's, unchanged):
 `
 
 /** The commands bordeaux answers itself; `grants` is upstream's, with bordeaux's flags added. */
-const OWN = new Set(['login', 'logout', 'list', 'boards', 'export', 'import', 'token', 'health', 'dead-letters', 'gc', 'redact', 'doctor', 'redactions', 'tokens'])
+const OWN = new Set(['login', 'logout', 'list', 'boards', 'export', 'import', 'token', 'health', 'dead-letters', 'gc', 'redact', 'doctor', 'redactions', 'tokens', 'auto-connect'])
 
 /** One of bordeaux's own commands' lines from HELP, or null for upstream's. `sync` is ours only for `add`, `rm`, `list`, and `link`. */
 function usageOf(word: string, next: string | undefined): string | null {
@@ -659,6 +684,7 @@ async function main(argv: string[]) {
   if (word === 'redactions') return redactions(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'gc') return gc(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'health') return health(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
+  if (word === 'auto-connect') return autoConnect(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   if (word === 'tokens') return tokens(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
   // `sync add|rm|list|link` are a hosted team's rows; `sync <id>` is upstream's.
   if (word === 'sync' && SYNC_ACTIONS.has(given ?? '')) return syncRows(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)

@@ -29,6 +29,33 @@ An organization Owner adds the board once for everyone:
 Each person then connects it from **Settings**, then **Connectors**, and signs in with GitHub.
 Claude acts as them, with what they can do on the board.
 
+## Auto-connect
+
+On a Claude Team or Enterprise plan, the Owner can connect the organization's members with no
+sign-in: Claude vouches for each member with a signed assertion, and the board trades it for
+their token. The board finds the member by their Claude account's email, among the addresses
+GitHub verified for the people who signed in to it. So each person signs in with GitHub once,
+by `bdx login`, the inspector, or connecting from Claude, with their Claude email verified on
+GitHub. After that, their connector connects itself.
+
+1. In Claude, open the board's connector, and choose **Set up** on the **Auto-connect** row.
+   Under **Identity source**, choose **Claude-issued**. Copy the **Issuer URL**.
+2. As a board owner, trust it:
+
+   ```bash
+   bdx auto-connect add https://identity.anthropic.com/issuers/iss_…
+   ```
+
+3. Leave **Tenant ID** empty: the board's URL already names the team.
+4. Choose **Test connection**. A refusal names its cause: an issuer the board doesn't trust,
+   or an address no one signed in with.
+
+`bdx auto-connect` lists the issuers the board trusts, and `bdx auto-connect rm <url>` stops
+one. The board still checks that each person is in the team's GitHub org, every 12 hours, as it
+does for a sign-in. Only a Claude organization's issuer is taken, not an identity provider's.
+Self-hosted, the board's GitHub App needs the **Email addresses** permission
+([github-app.md](github-app.md)).
+
 ## Claude Code, by OAuth
 
 ```bash

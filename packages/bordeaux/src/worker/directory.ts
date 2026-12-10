@@ -63,6 +63,12 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     ctx.storage.sql.exec('create table if not exists bx_sync_tokens (provider text primary key, external text not null, sealed text not null)')
     // Tokens a platform won't refresh again, by the sealed tokens it refused: over until linked again.
     ctx.storage.sql.exec('create table if not exists bx_sync_refused (provider text primary key, sealed text not null, message text not null)')
+    // Auto-connect (spec 10, "Auto-connect"): the issuers the team trusts, the addresses GitHub
+    // verified for its people when they signed in, and the assertions already exchanged.
+    ctx.storage.sql.exec('create table if not exists bx_issuers (issuer text primary key, by text not null, created_at integer not null)')
+    ctx.storage.sql.exec('create table if not exists bx_emails (email text primary key, id text not null, login text not null, owner integer not null, checked_at integer not null)')
+    ctx.storage.sql.exec('create index if not exists bx_emails_id on bx_emails (id)')
+    ctx.storage.sql.exec('create table if not exists bx_assertions (key text primary key, until integer not null)')
   }
 
   /** Marks the rows changed: a version later than any before it. */
@@ -159,9 +165,60 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     return row && Number(row.expires_at) >= Date.now() ? JSON.parse(row.data) : null
   }
 
+  /** The issuers whose assertions the team takes, oldest first. */
+  async issuers(): Promise<{ issuer: string; by: string; created_at: string }[]> {
+    return this.ctx.storage.sql
+      .exec<{ issuer: string; by: string; created_at: number }>('select * from bx_issuers order by created_at, issuer')
+      .toArray()
+      .map((row) => ({ issuer: row.issuer, by: row.by, created_at: new Date(Number(row.created_at)).toISOString() }))
+  }
+
+  /** Trusts an issuer: false for one already trusted. */
+  async addIssuer(issuer: string, by: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec('insert into bx_issuers (issuer, by, created_at) values (?, ?, ?) on conflict (issuer) do nothing returning 1 as made', issuer, by, Date.now()).toArray().length > 0
+  }
+
+  /** Stops trusting an issuer: false for one that wasn't. */
+  async removeIssuer(issuer: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec('delete from bx_issuers where issuer = ? returning 1 as gone', issuer).toArray().length > 0
+  }
+
+  /**
+   * Keeps the addresses GitHub verified for a person who just signed in, in place of the ones
+   * their last sign-in kept: an address is one person's, the last to sign in with it.
+   */
+  async linkEmails(person: { id: string; login: string; owner: boolean; checkedAt: number }, emails: string[]): Promise<void> {
+    this.ctx.storage.sql.exec('delete from bx_emails where id = ?', person.id)
+    for (const email of new Set(emails.map((email) => email.toLowerCase())))
+      this.ctx.storage.sql.exec('insert or replace into bx_emails (email, id, login, owner, checked_at) values (?, ?, ?, ?, ?)', email, person.id, person.login, person.owner ? 1 : 0, person.checkedAt)
+  }
+
+  /** The person an address names, as their last sign-in or check found them, or null. */
+  async linked(email: string): Promise<{ id: string; login: string; owner: boolean; checkedAt: number } | null> {
+    const [row] = this.ctx.storage.sql.exec<{ id: string; login: string; owner: number; checked_at: number }>('select id, login, owner, checked_at from bx_emails where email = ?', email.toLowerCase()).toArray()
+    return row ? { id: row.id, login: row.login, owner: row.owner === 1, checkedAt: Number(row.checked_at) } : null
+  }
+
+  /** What a check of a person's membership found, on every address they're linked by. */
+  async checkedLink(id: string, owner: boolean, checkedAt: number): Promise<void> {
+    this.ctx.storage.sql.exec('update bx_emails set owner = ?, checked_at = ? where id = ?', owner ? 1 : 0, checkedAt, id)
+  }
+
+  /** Forgets a person's addresses: they aren't the team's any more. */
+  async unlink(id: string): Promise<void> {
+    this.ctx.storage.sql.exec('delete from bx_emails where id = ?', id)
+  }
+
+  /** Records an assertion as used until `until`: false when it already was. */
+  async firstUse(key: string, until: number): Promise<boolean> {
+    this.ctx.storage.sql.exec('delete from bx_assertions where until < ?', Date.now())
+    return this.ctx.storage.sql.exec('insert into bx_assertions (key, until) values (?, ?) on conflict (key) do nothing returning 1 as fresh', key, until).toArray().length > 0
+  }
+
   /** Records whether a person is a board owner, as their last sign-in or renewal found, until it ends. */
   async setOwner(principal: string, owner: boolean, until: number) {
-    if (owner) this.ctx.storage.sql.exec('insert or replace into bx_owners (principal, until) values (?, ?)', principal, until)
+    // The latest of the owner's sign-ins decides until when: an hour's auto-connect doesn't cut a 30-day sign-in short.
+    if (owner) this.ctx.storage.sql.exec('insert into bx_owners (principal, until) values (?, ?) on conflict (principal) do update set until = max(until, excluded.until)', principal, until)
     else this.ctx.storage.sql.exec('delete from bx_owners where principal = ?', principal)
   }
 

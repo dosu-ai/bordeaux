@@ -28,10 +28,16 @@ In GitHub, open your org's **Settings → Developer settings → GitHub Apps →
 | **Enable Device Flow** | **checked** |
 | Webhook → Active | unchecked, for now |
 | Organization permissions → **Members** | **Read-only** |
+| Account permissions → **Email addresses** | **Read-only**, for auto-connect |
 | Where can this GitHub App be installed? | Only on this account |
 
 Members: Read-only is what lets the person's sign-in token, and the App itself, see org
 membership. Nothing else is needed for signing in.
+
+Email addresses: Read-only lets the board keep the addresses GitHub verified for each person who
+signs in, which Claude's auto-connect finds them by ([mcp.md](mcp.md#auto-connect)). Without it,
+people still sign in, and auto-connect finds no one. Adding it to an existing App asks each
+person to accept it at their next sign-in.
 
 GitHub's App manifests can't turn on device flow, so an App made from one needs **Enable
 Device Flow** ticked by hand afterwards, or `bdx login` is refused.

@@ -3,7 +3,7 @@
 // directory under the `state`; GitHub's one callback takes that back and says who signed in, and
 // the flow finishes. The GitHub token is used once, to check membership, and never kept.
 import { directory } from './auth.ts'
-import { member } from './broker.ts'
+import { linkEmails, member } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import type { Team } from './team.ts'
 import { cookie, cookies, escape, page, randomHex, redirect } from './web.ts'
@@ -70,5 +70,6 @@ export async function signInCallback(request: Request, env: BordeauxEnv, team: T
   if (!answer.access_token) return failed(502, `GitHub gave no token: ${answer.error_description ?? exchanged.status}`)
   const who = await member(fetch, team, answer.access_token)
   if (who instanceof Response) return failed(who.status, ((await who.json()) as { error_description: string }).error_description)
+  await linkEmails(env, team, who, answer.access_token)
   return { flow, headers, who }
 }

@@ -22,6 +22,8 @@ const TOKEN = '/auth/token'
 const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp'
 const RESOURCE_METADATA_ROOT = '/.well-known/oauth-protected-resource'
 const SERVER_METADATA = '/.well-known/oauth-authorization-server'
+/** RFC 7523's grant, which auto-connect trades an identity assertion with (spec 10). */
+export const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer'
 
 /** How long a person has to consent. */
 const CONSENT_MS = 10 * 60_000
@@ -55,7 +57,7 @@ export function metadata(request: Request, team: Team): Response | null {
         token_endpoint: `${team.url}${TOKEN}`,
         registration_endpoint: `${team.url}${REGISTER}`,
         response_types_supported: ['code'],
-        grant_types_supported: ['authorization_code', 'refresh_token'],
+        grant_types_supported: ['authorization_code', 'refresh_token', JWT_BEARER],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         client_id_metadata_document_supported: true,
@@ -133,7 +135,8 @@ async function documentClient(id: string): Promise<Client | string> {
 
 const REGISTERED = /^bxc_[0-9a-f]{32}$/
 
-async function clientOf(env: BordeauxEnv, team: Team, id: string): Promise<Client | string> {
+/** A client this server knows: its metadata document's, or one that registered here; or why not. */
+export async function clientOf(env: BordeauxEnv, team: Team, id: string): Promise<Client | string> {
   if (id.startsWith('https://')) return documentClient(id)
   const found = REGISTERED.test(id) ? ((await directory(env, team).client(id)) as { name: string; redirect_uris: string[] } | null) : null
   if (!found) return 'this server has no client by that client_id: register again'

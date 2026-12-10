@@ -11,7 +11,8 @@ import { checkSync, checkTeamSync } from './health.ts'
 import { syncRedirect, teamSyncOf, type TeamSync } from './config.ts'
 import { REASON_MAX, type Redacted } from '../engine/redact.ts'
 import { ChannelPath } from '../upstream/contract/schemas.ts'
-import { forgetHost, teamAgain, type Team } from './team.ts'
+import { forgetHost, mcpAudience, teamAgain, type Team } from './team.ts'
+import { CLAUDE_ISSUER } from './assertion.ts'
 
 /** The longest a service token lasts (spec 03). */
 const SERVICE_TTL_MAX = 90 * 24 * 3600
@@ -167,6 +168,15 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
     return Response.json({ token: minted.token, jti: minted.jti, sub, expires_at: new Date(minted.expiresAt).toISOString() }, { status: 201 })
   }
   if (pathname === '/admin/tokens' && request.method === 'GET') return Response.json({ tokens: await dir.tokens() })
+
+  // Auto-connect (spec 10): the Claude organizations whose members' assertions the team takes.
+  if (pathname === '/admin/auto-connect') {
+    if (request.method === 'GET') return Response.json({ issuers: await dir.issuers(), token_endpoint: `${team.url}/auth/token`, resource: mcpAudience(team) })
+    const issuer = request.method === 'DELETE' ? new URL(request.url).searchParams.get('issuer') : ((await request.json().catch(() => ({}))) as { issuer?: unknown }).issuer
+    if (typeof issuer !== 'string' || !CLAUDE_ISSUER.test(issuer)) return error(400, 'invalid_request', "issuer: a Claude organization's issuer URL, https://identity.anthropic.com/issuers/<id>, from its auto-connect setup")
+    if (request.method === 'POST') return Response.json({ issuer, added: await dir.addIssuer(issuer, who.principal) })
+    if (request.method === 'DELETE') return Response.json({ issuer, removed: await dir.removeIssuer(issuer) })
+  }
   const revoking = /^\/admin\/tokens\/([0-9a-f-]{36})$/.exec(pathname)
   if (revoking && request.method === 'DELETE') return Response.json({ revoked: await dir.revokeToken(revoking[1]!) })
   return error(404, 'not_found', `no route ${request.method} ${pathname}`)

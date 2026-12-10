@@ -7,7 +7,8 @@ import type { BordeauxEnv } from './env.ts'
 import { membershipOf } from './github-app.ts'
 import { takesAudience } from './boards.ts'
 import { mcpAudience, type Team } from './team.ts'
-import { oauth, oauthError, redeem } from './oauth.ts'
+import { JWT_BEARER, oauth, oauthError, redeem } from './oauth.ts'
+import { exchange } from './assertion.ts'
 import { CORS } from './web.ts'
 
 /** How long an access token lasts: the most `vb` and agents hold one before asking for another. */
@@ -40,6 +41,24 @@ export async function member(send: Fetch, team: Team, token: string): Promise<{ 
   const membership = found.ok ? ((await found.json()) as { state?: string; role?: string }) : null
   if (membership?.state !== 'active') return oauthError(403, 'access_denied', `${login} isn't a member of ${org} on GitHub`)
   return { id: String(id), login, owner: ownerOf(team, login, membership.role) }
+}
+
+/**
+ * Keeps the addresses GitHub verified for a member who just signed in, which auto-connect finds
+ * them by (spec 10). It needs the App's "Email addresses" permission: without it, GitHub refuses,
+ * and the addresses kept before stay. It never stops a sign-in.
+ */
+export async function linkEmails(env: BordeauxEnv, team: Team, who: { id: string; login: string; owner: boolean }, token: string, send: Fetch = fetch): Promise<void> {
+  try {
+    const found = await github(send, '/user/emails', token)
+    if (!found.ok) return
+    const emails = (await found.json()) as { email?: unknown; verified?: unknown }[]
+    if (!Array.isArray(emails)) return
+    const verified = emails.filter((email) => email?.verified === true && typeof email.email === 'string').map((email) => email.email as string)
+    await directory(env, team).linkEmails({ ...who, checkedAt: Date.now() }, verified)
+  } catch (error) {
+    console.error('[bordeaux] sign-in: no verified addresses kept:', (error as Error)?.message ?? error)
+  }
 }
 
 /** Org owners are board owners, and so is anyone BORDEAUX_OWNERS names (decided, Q2a). */
@@ -135,7 +154,8 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
     const next = await renewed(env, team, session, send)
     return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }
-  if (body.grant_type !== DEVICE_GRANT) return oauthError(400, 'unsupported_grant_type', `grant_type: authorization_code, refresh_token, or ${DEVICE_GRANT}`)
+  if (body.grant_type === JWT_BEARER) return exchange(env, team, body, send)
+  if (body.grant_type !== DEVICE_GRANT) return oauthError(400, 'unsupported_grant_type', `grant_type: authorization_code, refresh_token, ${JWT_BEARER}, or ${DEVICE_GRANT}`)
   if (!clientId) return oauthError(501, 'unsupported_grant_type', 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID')
   if (!body.device_code) return oauthError(400, 'invalid_request', 'device_code is required')
 
@@ -149,5 +169,6 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   if (!answer.access_token) return oauthError(400, answer.error ?? 'invalid_grant', answer.error_description ?? 'GitHub gave no token', answer.interval ? { interval: answer.interval } : {})
   const who = await member(send, team, answer.access_token)
   if (who instanceof Response) return who
+  await linkEmails(env, team, who, answer.access_token, send)
   return issue(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, audience)
 }
