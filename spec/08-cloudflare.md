@@ -313,10 +313,12 @@ and Wrangler's bundler builds it, with its build settings in `wrangler.config.ts
   binding, so the tests keep the format `cf` replaced.
 - **Hosted mode locally is a mode,** not a second file: `cf` reads the nearest
   `cloudflare.config.ts` and takes no path to another.
-- **Not checked:** a `cf deploy` over a Worker Wrangler deployed (the hosted Worker, an existing
-  board). `cf build` writes the bindings, routes, triggers, and exports the Wrangler configs
-  had. `cf migrate` says it keeps the Worker's name, bindings, resource IDs, routes, and
-  triggers.
+- **Deployed live (2026-12-10)** over the hosted Worker Wrangler had deployed: `cf deploy` from
+  this config, on Dosu's account, replaced version 21ee6ea1 with 6b8424e1. The dry run listed
+  no Durable Object deleted, renamed, or recreated. After it, board.dosu.ai answered 200, a
+  team's discovery answered, and each class kept its namespace ID and its objects (registry 1,
+  boards 2, directories 2, tails 2). Not checked: a self-hosted board made from the old
+  template, after `cf migrate`.
 - **`wrangler.config.ts` is experimental** (`wrangler/experimental-config`), and Cloudflare says
   it may change. A Wrangler release that changes it breaks `cf dev` and `cf deploy` until the
   file follows.
