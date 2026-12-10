@@ -125,6 +125,8 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     const session = row && Number(row.expires_at) >= Date.now() ? (JSON.parse(row.data) as Session) : null
     if (session?.client !== undefined && session.client !== client) return 'other_client'
     this.ctx.storage.sql.exec('delete from bx_refresh where hash = ? or expires_at < ?', hash, Date.now())
+    // A client renewing a sign-in is in use, as one signing in is.
+    if (session?.client !== undefined) this.ctx.storage.sql.exec('update bx_oauth_clients set used_at = ? where id = ?', Date.now(), session.client)
     return session
   }
 

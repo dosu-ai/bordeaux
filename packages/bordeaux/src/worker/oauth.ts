@@ -126,7 +126,7 @@ async function documentClient(id: string): Promise<Client | string> {
   } catch {
     return `${url.host}'s client metadata isn't JSON of at most ${METADATA_MAX} bytes`
   }
-  if (doc.client_id !== id) return "the client metadata's client_id isn't its own URL"
+  if (!doc || typeof doc !== 'object' || doc.client_id !== id) return "the client metadata's client_id isn't its own URL"
   if (!Array.isArray(doc.redirect_uris) || doc.redirect_uris.length === 0 || !doc.redirect_uris.every(redirectable)) return 'the client metadata lists no redirect_uris this server takes'
   const client = { id, name: typeof doc.client_name === 'string' && doc.client_name ? doc.client_name.slice(0, 100) : url.host, redirects: doc.redirect_uris as string[], verified: true }
   const age = Math.min(Number(/max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 300), 3600)

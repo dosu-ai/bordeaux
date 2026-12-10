@@ -152,6 +152,8 @@ describe("the MCP server's OAuth sign-in (spec 10)", () => {
     // A document that names another client_id isn't that client's.
     const forged = await consentPage(authorizeUrl({ client_id: 'https://client.test/forged.json', redirect_uri: 'https://elsewhere.test/cb', code_challenge: (await pkce()).challenge }))
     expect(forged.response.status).toBe(400)
+    const empty = await consentPage(authorizeUrl({ client_id: 'https://client.test/null.json', redirect_uri: 'https://elsewhere.test/cb', code_challenge: (await pkce()).challenge }))
+    expect(empty.response.status).toBe(400)
   })
 
   it('never sends a code to a redirect the client didn’t list, and asks for PKCE', async () => {

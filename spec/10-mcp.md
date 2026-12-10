@@ -174,7 +174,8 @@ loops with the `cursor` it answers.
 - **A client that registered itself is anyone's**, so `authorize` answers its bad request with a
   page, never a redirect: the board doesn't forward a stranger's link (RFC 9700 §4.11.2). A client
   named by its metadata document is told at its redirect.
-- **The code** is held for a minute and spent by the first exchange, right or wrong. It is bound
+- **The code** is held for a minute. The first exchange that names it with every parameter spends
+  it, even one whose client, redirect, or verifier is wrong. It is bound
   to its client, its redirect, and its PKCE challenge; the exchange checks all three.
 - **The sign-in is the client's.** Its session keeps the client's ID, so its refresh token renews
   only for that client and only for `<team URL>/mcp`, and a request from another client, or for
@@ -182,13 +183,15 @@ loops with the `cursor` it answers.
   each use, as `bdx`'s do. `/auth/token` takes a form (RFC 6749) as well as `bdx`'s JSON, and `resource` as
   well as `audience`.
 - **Registrations** live in the DirectoryDO's `bx_oauth_clients`, pruned at the next registration:
-  a client that never signed anyone in after a day, any client after 30 days unused. A team keeps
+  a client that never signed anyone in after a day, any client after 30 days without a sign-in or
+  a renewal. A team keeps
   at most 1,000 never-used clients at once; past that, `/auth/register` answers 429. A metadata document is fetched over HTTPS only, at most 5 KB,
   with a 5 s timeout and no redirects, from a host name (not an address), and kept per isolate
   for its `max-age`, at most an hour.
-- **Not built:** the per-call session check (`sid`). An MCP access token lives out its hour; a
-  person who leaves the org loses access at the next renewal's org check, within 12 hours, as with
-  `bdx`. The protocol version `2026-07-28` is not spoken yet either.
+- **Not built:** the per-call session check (`sid`). An MCP access token lives out its hour. A
+  person who leaves the org is caught by the org check on the first renewal after the last check
+  is 12 hours old, so they keep access for at most about 13 hours, as with `bdx`. The protocol
+  version `2026-07-28` is not spoken yet either.
 
 **As built (part 1):** A person runs `bdx token --mcp`, which refreshes their
 `bdx login` session into an access token made out to `<team URL>/mcp`, lasting one hour
