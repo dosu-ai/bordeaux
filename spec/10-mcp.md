@@ -6,8 +6,9 @@ Cursor), signs in with GitHub once, and the agent gets the same board tools Verc
 by the same names and arguments, acting as that person.
 
 **Part 1 built** (2026-12-09, [QUESTIONS Q15](../QUESTIONS.md#q15)): `/mcp` and the 20 tools,
-signed in with a token from `bdx token --mcp` ([docs/mcp.md](../docs/mcp.md)). The OAuth sign-in
-([Signing in](#signing-in)) is part 2 and not built.
+signed in with a token from `bdx token --mcp` ([docs/mcp.md](../docs/mcp.md)). **Part 2 built**
+(2026-12-10): the OAuth sign-in ([Signing in](#signing-in)), so claude.ai can add the server as a
+connector; the per-call session check (`sid`) is not built yet.
 
 ## Why
 
@@ -151,7 +152,49 @@ loops with the `cursor` it answers.
 
 ## Signing in
 
-**As built (part 1):** none of this yet. A person runs `bdx token --mcp`, which refreshes their
+**As built (part 2):** `src/worker/oauth.ts`, beside the broker. What differs from the plan below:
+
+- **Clients are public.** The server metadata lists `token_endpoint_auth_methods_supported:
+  ["none"]` and `client_id_metadata_document_supported: true`, which is what Claude needs before it
+  names itself with its metadata document instead of registering. A registration that asks for a
+  secret gets `none` back (RFC 7591 lets the server choose): PKCE proves the client, never a secret.
+- **Redirects.** A client lists HTTPS URIs, HTTP on `localhost`, `127.0.0.1`, or `[::1]`, or an
+  app's own scheme. A loopback URI matches on any port, `localhost` included, since Claude Code's
+  metadata document lists `http://localhost/callback` and uses a port of its own each time.
+  `authorize` answers an unknown client or an unlisted redirect with a page, never a redirect.
+- **Discovery.** The 401 from `/mcp` names `resource_metadata`; the Protected Resource Metadata
+  answers at both `/.well-known/oauth-protected-resource/mcp` and
+  `/.well-known/oauth-protected-resource`, since clients try both. The metadata and token
+  endpoints answer any origin (CORS `*`): no cookie rides with them.
+- **The consent** is held in the DirectoryDO for 10 minutes under an unguessable ID, which a cookie
+  on `/auth/authorize` binds to the browser it was shown in. The answer is a form POST that must
+  carry the team's `Origin`, so the page's referrer policy is `same-origin`: a `no-referrer` page
+  posts `Origin: null`. Checked in Chromium against `wrangler dev` on 2026-12-10. A dev board with
+  no GitHub App signs in as a made-up person there, as the inspector does.
+- **A client that registered itself is anyone's**, so `authorize` answers its bad request with a
+  page, never a redirect: the board doesn't forward a stranger's link (RFC 9700 §4.11.2). A client
+  named by its metadata document is told at its redirect.
+- **The code** is held for a minute. The first exchange that names it with every parameter, and
+  no `resource` but `<team URL>/mcp`, spends it, even one whose client, redirect, or verifier is
+  wrong. It is bound
+  to its client, its redirect, and its PKCE challenge; the exchange checks all three.
+- **The sign-in is the client's.** Its session keeps the client's ID, so its refresh token renews
+  only for that client and only for `<team URL>/mcp`, and a request from another client, or for
+  another audience, doesn't spend it. The inspector never takes one. A refresh token rotates on
+  each use, as `bdx`'s do. `/auth/token` takes a form (RFC 6749) as well as `bdx`'s JSON, and `resource` as
+  well as `audience`.
+- **Registrations** live in the DirectoryDO's `bx_oauth_clients`, pruned at the next registration:
+  a client that never signed anyone in after a day, any client after 30 days without a sign-in or
+  a renewal. A team keeps
+  at most 1,000 never-used clients at once; past that, `/auth/register` answers 429. A metadata document is fetched over HTTPS only, at most 5 KB,
+  with a 5 s timeout and no redirects, from a host name (not an address), and kept per isolate
+  for its `max-age`, at most an hour.
+- **Not built:** the per-call session check (`sid`). An MCP access token lives out its hour. A
+  person who leaves the org is caught by the org check on the first renewal after the last check
+  is 12 hours old, so they keep access for at most about 13 hours, as with `bdx`. The protocol
+  version `2026-07-28` is not spoken yet either.
+
+**As built (part 1):** A person runs `bdx token --mcp`, which refreshes their
 `bdx login` session into an access token made out to `<team URL>/mcp`, lasting one hour
 (`MCP_TTL`), and prints one with at least half its hour left, since a client keeps it;
 `POST /__dev/token` takes the same audience on a dev board. The per-call session
@@ -215,8 +258,8 @@ client ──POST /mcp, Bearer <access>─────────────�
 
 `@cloudflare/workers-oauth-provider` was the alternative. It wraps the whole Worker, keeps grants
 in KV, and issues tokens of its own shape, where bordeaux already has an issuer, a JWKS, and
-sessions in the DirectoryDO. So the endpoints are bordeaux's, in `broker.ts`, beside the ones
-it has.
+sessions in the DirectoryDO. So the endpoints are bordeaux's, in `oauth.ts`, beside the broker's
+own.
 
 ## The server
 
@@ -239,8 +282,11 @@ it has.
   limits ([09](09-hosted.md)) count tool calls as the board requests they become.
 - **Origin.** A request with an `Origin` header must name an allowed origin, per the transport
   spec's DNS-rebinding rule. A browser-based client sends its own, so the list is the
-  clients' redirect origins, not only the board's. **As built:** the team's own origin or none,
-  since part 1 has no OAuth clients whose origins to allow; any other is 403.
+  clients' redirect origins, not only the board's. **As built:** the team's own origin, none, or,
+  for a token an OAuth client got, the origin of the HTTPS redirect it signed in with, which the
+  token carries as `client_origin`; any other is 403, after the token is checked. `/mcp` answers a
+  CORS preflight from any origin (it grants nothing without a token) and lets the allowed origin
+  read the answer.
 
 ## What changes elsewhere
 
@@ -251,8 +297,8 @@ it has.
 - **`bdx doctor`** checks that the board's Protected Resource Metadata answers.
 - **docs/**: a page on adding a board to claude.ai and to Claude Code
   (`claude mcp add --transport http board https://<org>.board.dosu.ai/mcp`). **As built:**
-  [docs/mcp.md](../docs/mcp.md), for Claude Code with a `headersHelper`; claude.ai waits for
-  part 2. The skill's section and `bdx doctor`'s check wait for it too.
+  [docs/mcp.md](../docs/mcp.md): claude.ai and Claude Code by OAuth (part 2), and Claude Code
+  with a `headersHelper`. The skill's section and `bdx doctor`'s check are not built.
 
 ## Testing
 
@@ -270,6 +316,15 @@ it has.
   thread, waited 3 s on a quiet channel and was answered at once on a busy one, and was refused
   `team_mismatch`. Not yet checked: a live board, Claude Code itself, or `bdx token --mcp`
   against a real sign-in.
+- **As built (part 2):** `test/oauth.test.ts`, in workerd: the 401's challenge and both metadata
+  documents; registration, consent, code, and token, then a tool call as that person; a wrong
+  verifier spending the code; a refresh token renewing only for its client and only for the MCP
+  server; a metadata document's client with a loopback redirect on another port, and one whose
+  document names another `client_id` refused; an unlisted redirect, `plain` PKCE, and another
+  `resource` refused; the consent refused from another origin, without its cookie, and twice.
+  `test/hosted/inspect.test.ts` runs the GitHub web flow through the hub's callback for a hosted
+  team. GitHub and the metadata document's host are faked by `outboundService`. Not yet checked:
+  claude.ai or Claude Code against a live board.
 - **A live board**: add it as a connector in claude.ai and in Claude Code, sign in, read, post,
   claim a task, and wait. Record the date, the client, and what wasn't checked.
 

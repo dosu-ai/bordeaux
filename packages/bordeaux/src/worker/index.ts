@@ -14,6 +14,7 @@ import { devSignIn } from './dev.ts'
 import { fanOut, tend } from './operate.ts'
 
 import { inspect } from './inspect.ts'
+import { metadata } from './oauth.ts'
 import { MCP, mcp } from '../mcp/index.ts'
 import { collectAll, GC_CRON, scheduledCheck } from './health.ts'
 export { BoardDO } from '../engine/do.ts'
@@ -31,6 +32,9 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
   const { pathname } = new URL(request.url)
   // A hosted team's platforms reach its board only through the hub, which found the team by the event.
   if (env.BORDEAUX_HOSTED_URL && pathname.startsWith('/webhooks/')) return Response.json({ error: { code: 'not_found', message: "a hosted board's webhooks come through the hub" } }, { status: 404 })
+  // Discovery is public and static: it needs no token, so it never checks one.
+  const discovered = pathname.startsWith('/.well-known/oauth-') ? metadata(request, team) : null
+  if (discovered) return discovered
   const revoked = await revokedToken(env, team, request)
   if (revoked) return revoked
   if (pathname === '/.well-known/jwks.json') return Response.json(await directory(env, team).jwks(), { headers: { 'cache-control': 'public, max-age=300' } })

@@ -7,6 +7,7 @@ import type { BordeauxEnv } from './env.ts'
 import { membershipOf } from './github-app.ts'
 import { takesAudience } from './boards.ts'
 import { mcpAudience, type Team } from './team.ts'
+import { CORS, oauth, oauthError, redeem } from './oauth.ts'
 
 /** How long an access token lasts: the most `vb` and agents hold one before asking for another. */
 export const ACCESS_TTL = 12 * 3600
@@ -20,9 +21,6 @@ export const RECHECK_MS = 12 * 3600 * 1000
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
 type Fetch = typeof fetch
-
-const oauthError = (status: number, error: string, description: string, extra: Record<string, unknown> = {}) =>
-  Response.json({ error, error_description: description, ...extra }, { status })
 
 const github = (send: Fetch, path: string, token: string) =>
   send(`https://api.github.com${path}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' } })
@@ -69,7 +67,9 @@ export async function tokensFor(env: BordeauxEnv, team: Team, session: Session, 
   const dir = directory(env, team)
   // A token for the MCP server lasts an hour: a client renews it, and it reaches every board (spec 10).
   const ttl = audience === mcpAudience(team) ? MCP_TTL : ACCESS_TTL
-  const { token, expiresAt } = await dir.mint(personClaims(`user:${session.id}`, session.login, session.owner), ttl, team.url, audience)
+  // An MCP client's page may call the MCP server from its own origin (spec 10, "Origin").
+  const claims = { ...personClaims(`user:${session.id}`, session.login, session.owner), ...(session.origin ? { client_origin: session.origin } : {}) }
+  const { token, expiresAt } = await dir.mint(claims, ttl, team.url, audience)
   const refresh = await dir.startSession(session)
   await dir.setOwner(personId(session.id), session.owner, session.expiresAt)
   return { access: token, expiresAt, ttl, refresh }
@@ -78,7 +78,8 @@ export async function tokensFor(env: BordeauxEnv, team: Team, session: Session, 
 /** The board's tokens for a sign-in, as the token endpoint answers them. */
 async function issue(env: BordeauxEnv, team: Team, session: Session, audience: string | undefined): Promise<Response> {
   const { access, expiresAt, ttl, refresh } = await tokensFor(env, team, session, audience)
-  return Response.json({
+  return Response.json(
+    {
     access_token: access,
     token_type: 'Bearer',
     expires_in: ttl,
@@ -86,11 +87,23 @@ async function issue(env: BordeauxEnv, team: Team, session: Session, audience: s
     refresh_token: refresh,
     principal: personId(session.id),
     login: session.login,
-  })
+    },
+    { headers: { 'cache-control': 'no-store', ...CORS } },
+  )
+}
+
+/** A token request's parameters: a form, as OAuth clients send them (RFC 6749), or JSON, as `bdx` does. */
+async function paramsOf(request: Request): Promise<Record<string, string | undefined>> {
+  if ((request.headers.get('content-type') ?? '').includes('application/x-www-form-urlencoded'))
+    return Object.fromEntries(new URLSearchParams(new TextDecoder().decode(await request.arrayBuffer().catch(() => new ArrayBuffer(0)))))
+  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+  return Object.fromEntries(Object.entries(body ?? {}).filter(([, value]) => typeof value === 'string')) as Record<string, string>
 }
 
 export async function broker(request: Request, env: BordeauxEnv, team: Team, send: Fetch = fetch): Promise<Response> {
   const { pathname } = new URL(request.url)
+  const mcp = await oauth(request, env, team)
+  if (mcp) return mcp
   if (request.method !== 'POST') return oauthError(405, 'invalid_request', 'POST only')
   const clientId = env.GITHUB_CLIENT_ID
   if (pathname === '/auth/device') {
@@ -104,16 +117,25 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   }
   if (pathname !== '/auth/token') return oauthError(404, 'invalid_request', `no route ${pathname}`)
 
-  const body = (await request.json().catch(() => ({}))) as { grant_type?: string; device_code?: string; refresh_token?: string; audience?: string }
-  if (body.audience !== undefined && !takesAudience(team, body.audience)) return oauthError(400, 'invalid_target', `audience: ${body.audience} isn't one of this deployment's boards, or its MCP server`)
+  const body = await paramsOf(request)
+  // `audience` is bdx's; `resource` is RFC 8707's, which MCP's clients send.
+  const audience = body.audience ?? body.resource
+  if (audience !== undefined && !takesAudience(team, audience)) return oauthError(400, 'invalid_target', `audience: ${audience} isn't one of this deployment's boards, or its MCP server`)
+  if (body.grant_type === 'authorization_code') {
+    const session = await redeem(env, team, body)
+    return session instanceof Response ? session : issue(env, team, session, mcpAudience(team))
+  }
   if (body.grant_type === 'refresh_token') {
     if (!body.refresh_token) return oauthError(400, 'invalid_request', 'refresh_token is required')
-    const session = await directory(env, team).takeSession(body.refresh_token)
-    if (!session) return oauthError(401, 'invalid_grant', 'that sign-in has ended: run bdx login')
+    // An MCP client's sign-in renews only for that client, and only for the MCP server (spec 10): asked otherwise, it isn't spent.
+    if (body.client_id !== undefined && audience !== undefined && audience !== mcpAudience(team)) return oauthError(400, 'invalid_target', `an MCP client's sign-in is for ${mcpAudience(team)} only`)
+    const session = await directory(env, team).takeSession(body.refresh_token, body.client_id)
+    if (session === 'other_client') return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
+    if (!session) return oauthError(401, 'invalid_grant', 'that sign-in has ended: sign in again')
     const next = await renewed(env, team, session, send)
-    return next instanceof Response ? next : issue(env, team, next, body.audience)
+    return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }
-  if (body.grant_type !== DEVICE_GRANT) return oauthError(400, 'unsupported_grant_type', `grant_type: ${DEVICE_GRANT} or refresh_token`)
+  if (body.grant_type !== DEVICE_GRANT) return oauthError(400, 'unsupported_grant_type', `grant_type: authorization_code, refresh_token, or ${DEVICE_GRANT}`)
   if (!clientId) return oauthError(501, 'unsupported_grant_type', 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID')
   if (!body.device_code) return oauthError(400, 'invalid_request', 'device_code is required')
 
@@ -127,5 +149,5 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   if (!answer.access_token) return oauthError(400, answer.error ?? 'invalid_grant', answer.error_description ?? 'GitHub gave no token', answer.interval ? { interval: answer.interval } : {})
   const who = await member(send, team, answer.access_token)
   if (who instanceof Response) return who
-  return issue(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, body.audience)
+  return issue(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, audience)
 }

@@ -59,3 +59,51 @@ describe("a hosted team's inspector", () => {
     expect(response.status).toBe(400)
   })
 })
+
+describe("a hosted team's MCP sign-in (spec 10)", () => {
+  it("signs in with GitHub through the hub's one callback, and hands the client a code", async () => {
+    const made = await SELF.fetch(`${HUB}/__dev/team`, { method: 'POST', body: JSON.stringify({ login: 'web-mcp' }) })
+    const board = ((await made.json()) as { url: string }).url
+    const jar = (response: Response) => response.headers.getSetCookie().map((set) => set.split(';')[0]).join('; ')
+    const callback = 'https://claude.ai/api/mcp/auth_callback'
+
+    const registered = await worker.fetch(new Request(`${board}/auth/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [callback], client_name: 'Claude' }) }), web, createExecutionContext())
+    const { client_id } = (await registered.json()) as { client_id: string }
+    const verifier = 'v'.repeat(43)
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
+    const challenge = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+    const shown = await send(`${board}/auth/authorize?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri: callback, code_challenge: challenge, code_challenge_method: 'S256', state: 's1', resource: `${board}/mcp` })}`)
+    const request = /name="request" value="([0-9a-f]+)"/.exec(await shown.text())![1]!
+
+    const allowed = await worker.fetch(
+      new Request(`${board}/auth/authorize`, { method: 'POST', headers: { cookie: jar(shown), origin: board, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ request, decision: 'allow' }) }),
+      web,
+      createExecutionContext(),
+    )
+    const github = new URL(allowed.headers.get('location')!)
+    expect(`${github.origin}${github.pathname}`).toBe('https://github.com/login/oauth/authorize')
+    expect(github.searchParams.get('redirect_uri')).toBe(`${HUB}/inspect/callback`)
+    const state = github.searchParams.get('state')!
+    expect(state).toMatch(/^web-mcp\.board\.test\.[0-9a-f]{32}$/)
+
+    const atHub = await send(`${HUB}/inspect/callback?code=c5&state=${state}`)
+    const back = await send(atHub.headers.get('location')!, { cookie: jar(allowed) })
+    expect(back.status).toBe(302)
+    const answer = new URL(back.headers.get('location')!)
+    expect(`${answer.origin}${answer.pathname}`).toBe(callback)
+    expect(answer.searchParams.get('iss')).toBe(board)
+
+    const token = await worker.fetch(
+      new Request(`${board}/auth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: answer.searchParams.get('code')!, code_verifier: verifier, client_id, redirect_uri: callback }) }),
+      web,
+      createExecutionContext(),
+    )
+    expect(token.status).toBe(200)
+    const listed = await worker.fetch(
+      new Request(`${board}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${((await token.json()) as { access_token: string }).access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }),
+      web,
+      createExecutionContext(),
+    )
+    expect(listed.status).toBe(200)
+  })
+})

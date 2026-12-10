@@ -19,7 +19,7 @@ type Row = { id: string; name: string; type: string; size: number; uploaded_by: 
 const noFiles = () => new HttpError(501, 'no_files', 'this board keeps no files: bind an R2 bucket as FILES')
 export const attachmentNotFound = (id: string) => notFound(`no attachment: ${id}`, 'attachment_not_found')
 
-const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+export const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 
 /** 128 random bits, base64url, drawn again when they'd start with `-`, which a command line reads as a flag. */
 function attachmentId(): string {
@@ -29,7 +29,7 @@ function attachmentId(): string {
   }
 }
 
-const sha256 = async (text: string) => base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
+export const sha256 = async (text: string) => base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
 
 export function createFileTables(storage: DurableObjectStorage) {
   storage.sql.exec(`create table if not exists bx_files (

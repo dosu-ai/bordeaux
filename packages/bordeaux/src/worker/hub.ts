@@ -14,28 +14,20 @@ import { deleteTeam } from './operate.ts'
 import { registry, type GitHubLink, type TeamRecord } from './registry.ts'
 import { forgetHost, freshTeam, teamOfRecord, type Team } from './team.ts'
 import { CALLBACK } from './inspect.ts'
+import { escape, HEADERS, page, PAGE_CSP } from './web.ts'
 
 type Fetch = typeof fetch
 
 const refuse = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status })
-const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
-const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
 
 /** Where an org owner or a person installs the App. */
 export const installUrl = (env: BordeauxEnv) => `https://github.com/apps/${env.GITHUB_APP_SLUG ?? 'bordeaux-ai'}/installations/new`
-
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /** What installing agrees to, when the deployment names its terms and privacy policy. */
 const agreement = (env: BordeauxEnv) =>
   env.BORDEAUX_TERMS_URL && env.BORDEAUX_PRIVACY_URL
     ? `<p><small>By installing the App, you agree to the <a href="${escape(env.BORDEAUX_TERMS_URL)}">Terms of Service</a> and <a href="${escape(env.BORDEAUX_PRIVACY_URL)}">Privacy Policy</a>.</small></p>`
     : ''
-
-function page(title: string, body: string, status = 200): Response {
-  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem}pre{background:rgba(127,127,127,.12);padding:.5rem .75rem;overflow-x:auto}li{margin-bottom:.75rem}</style>${body}`
-  return new Response(html, { status, headers: { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP } })
-}
 
 /** A team's board URL, with `<login>` for the GitHub org or account. */
 const teamUrl = (at: URL, login = '<login>') => `${at.protocol}//${login}.${at.host}`
