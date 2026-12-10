@@ -43,7 +43,7 @@ Live since 2026-11-26, and its sync since 2026-11-27 (see [Testing](#testing)).
 - **Two records, made once:** `board` and `*.board`, proxied, originless `AAAA 100::`. The
   Worker answers every request, so nothing is behind them.
 - **Two Worker routes,** `board.dosu.ai/*` and `*.board.dosu.ai/*`, in the hosted Worker's
-  `wrangler.jsonc`. No route per team. (Workers Custom Domains can't be wildcards, so these are
+  `cloudflare.config.ts`. No route per team. (Workers Custom Domains can't be wildcards, so these are
   routes.)
 - **One certificate.** Universal SSL covers `dosu.ai` and `*.dosu.ai`, and a wildcard covers
   one level only, so it doesn't cover `acme.board.dosu.ai`. An advanced certificate for
@@ -286,7 +286,7 @@ release, and a team record may override one later for paid plans.
 **As built:** the vars are `BORDEAUX_LIMIT_BOARDS`, `BORDEAUX_LIMIT_DATA_BYTES`,
 `BORDEAUX_LIMIT_FILE_BYTES`, and `BORDEAUX_LIMIT_WATCHERS`, and a team record's `limits`
 overrides any of them. Requests and wakes are two rate-limiting bindings, `REQUEST_LIMITER` and
-`WAKE_LIMITER`, so their numbers are in `wrangler.jsonc`, not vars, and a record can't change
+`WAKE_LIMITER`, so their numbers are in `cloudflare.config.ts`, not vars, and a record can't change
 them. Over the data limit, deleting a message and canceling a schedule still work, since they
 stop more coming. An inbox still reads, and its items can be marked, snoozed, and removed; adding
 an item and following answer `limit_data`. Files count when a direct upload starts, at once, not a minute later. A
@@ -312,7 +312,7 @@ way. (`teamSync`, which builds each team's sync from its rows, is allowed: see
 **As built:** the variable is the hub's URL, not its domain, so a laptop's hub can be
 `http://board.localhost:8787` and its teams `http://<login>.board.localhost:8787`. A Worker
 can't refuse to start, so it answers every request 500 `misconfigured`, naming what's set.
-`wrangler.hosted.jsonc` runs hosted mode locally, and on a hosted deployment with
+`cf dev --mode hosted` in `packages/bordeaux` runs hosted mode locally, and on a hosted deployment with
 `BORDEAUX_DEV=1`, `POST <hub>/__dev/team {"login": "acme"}` makes a team with no App behind it.
 
 ### The team, per request

@@ -1,4 +1,4 @@
-// What the bordeaux Worker and its Durable Objects are bound to (wrangler.jsonc).
+// What the bordeaux Worker and its Durable Objects are bound to (cloudflare.config.ts).
 import type { BoardDO } from '../engine/do.ts'
 import type { DirectoryDO } from './directory.ts'
 import type { TailDO } from '../engine/tail.ts'
@@ -29,9 +29,9 @@ export interface BordeauxEnv {
   /** Hosted: the service's terms and privacy policy. With both set, the hub says installing agrees to them. */
   BORDEAUX_TERMS_URL?: string
   BORDEAUX_PRIVACY_URL?: string
-  /** Hosted: registry lookups per client IP (`ratelimits` in wrangler.jsonc), for hosts this isolate hasn't kept. */
+  /** Hosted: registry lookups per client IP (`bindings.rateLimit` in cloudflare.config.ts), for hosts this isolate hasn't kept. */
   LOOKUP_LIMITER?: RateLimit
-  /** Hosted: each team's requests, keyed by team ID (`ratelimits` in wrangler.jsonc); over it, 429. */
+  /** Hosted: each team's requests, keyed by team ID (`bindings.rateLimit` in cloudflare.config.ts); over it, 429. */
   REQUEST_LIMITER?: RateLimit
   /** Hosted: each team's wakes, keyed by team ID; over it, a wake waits. */
   WAKE_LIMITER?: RateLimit
@@ -90,7 +90,7 @@ export interface BordeauxEnv {
   /** Hosted: 32 random bytes, base64, that seal each team's platform tokens (Linear's and Slack's) in its directory. A secret. */
   BORDEAUX_SYNC_KEY?: string
   /**
-   * This Worker version's ID and upload time (`version_metadata` in wrangler.jsonc). A board's
+   * This Worker version's ID and upload time (`bindings.versionMetadata` in cloudflare.config.ts). A board's
    * Durable Object that a newer version calls resets itself once it's idle, so a deploy reaches
    * a board that's always busy (spec 08, "Deploys").
    */

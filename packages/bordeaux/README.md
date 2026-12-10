@@ -10,7 +10,9 @@ upstream's `vb` and `board()` work against it unchanged.
 npm create @dosu/bordeaux my-board -- --url https://board.acme.dev --org acme
 ```
 
-The project it makes deploys with `wrangler deploy`. Its entry module is the Worker:
+The project it makes deploys with Cloudflare's `cf deploy`, from its `cloudflare.config.ts`. A
+board made with a `wrangler.jsonc` still deploys with `wrangler deploy`; `npx cf migrate` moves
+it over. Its entry module is the Worker:
 
 ```ts
 import { channels, slackSync } from '@dosu/bordeaux/sync'

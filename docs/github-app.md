@@ -50,12 +50,12 @@ ends in its ID: `https://github.com/organizations/acme/settings/installations/12
 In the board's project (made with `npm create @dosu/bordeaux`):
 
 ```bash
-# wrangler.jsonc vars: GITHUB_CLIENT_ID is public; BORDEAUX_GITHUB_ORG is your org's login
-npx wrangler secret put GITHUB_APP_ID
-npx wrangler secret put GITHUB_INSTALLATION_ID
-npx wrangler secret put GITHUB_PRIVATE_KEY < acme-board.private-key.pem
-npx wrangler secret put GITHUB_CLIENT_SECRET   # for the inspector at /inspect
-npm run deploy
+# cloudflare.config.ts env: GITHUB_CLIENT_ID is public; BORDEAUX_GITHUB_ORG is your org's login
+npx cf workers secrets update GITHUB_APP_ID
+npx cf workers secrets update GITHUB_INSTALLATION_ID
+npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < acme-board.private-key.pem
+npx cf workers secrets update GITHUB_CLIENT_SECRET   # for the inspector at /inspect
+npm run deploy                                      # for a change to cloudflare.config.ts
 ```
 
 GitHub hands out the private key in PKCS#1 (`BEGIN RSA PRIVATE KEY`). The board takes that or

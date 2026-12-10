@@ -22,7 +22,7 @@
 4. **Sync on the server.** Vercel's hosted board does not run sync yet (`board({ sync })` on
    it throws). bordeaux runs sync on the board, as `local()` does. This goes past hosted
    parity.
-5. **Self-hostable in minutes.** It is a Worker template plus `wrangler deploy`. It has one
+5. **Self-hostable in minutes.** It is a Worker template plus `cf deploy`. It has one
    config file, which holds wiring as code: sync entries, watchers, middleware, and verifiers.
 6. **Hosted for teams that don't deploy.** A GitHub org or person installs Dosu's App and gets
    a board at `<org>.board.dosu.ai`, from one shared Worker ([09](09-hosted.md)). It runs the
@@ -107,7 +107,7 @@ tools it may use, in order of preference:
 
 1. **Use a public seam.** For example: the `Backend` interface, `authenticate`, your own Chat
    SDK adapters, `BOARD_TOKEN`, and the `@request-context` `waitUntil` hook.
-2. **Substitute a module at build time.** A wrangler/esbuild `alias` replaces a module that
+2. **Substitute a module at build time.** A Wrangler bundler (esbuild) `alias` replaces a module that
    upstream imports with bordeaux's stub, for example `@vercel/connect/chat`. Upstream's files
    are untouched, and the alias is checked on every upgrade.
 3. **Copy a pure upstream module, byte for byte.** Upstream's data model, tables, and feed are

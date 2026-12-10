@@ -29,16 +29,20 @@ const port = await freePort()
 // Hosted, the Worker is the hub, and the board is a team's at its own subdomain of it.
 const hub = `http://board.localhost:${port}`
 let url = hosted ? hub : `http://127.0.0.1:${port}`
-const config = hosted ? ['-c', 'wrangler.hosted.jsonc', '--var', `BORDEAUX_HOSTED_URL:${hub}`] : ['--var', `BORDEAUX_URL:${url}`]
+const mode = hosted ? ['--mode', 'hosted'] : []
+const vars = hosted ? ['--var', `BORDEAUX_HOSTED_URL:${hub}`] : ['--var', `BORDEAUX_URL:${url}`]
 // A board of its own each run: what another run left (its grants, its URL in g4) never carries over.
 const state = mkdtempSync(join(tmpdir(), 'bordeaux-conformance-'))
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, ...config, '--var', 'BORDEAUX_DEV:1'], {
+// `cf dev` hands what follows `--` to the dev server it starts (Wrangler's, for this Worker).
+const dev = spawn('npx', ['cf', 'dev', ...mode, '--', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, ...vars, '--var', 'BORDEAUX_DEV:1'], {
   cwd: root,
-  env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+  env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CF_SEND_TELEMETRY: 'false' },
   stdio: ['ignore', 'ignore', 'inherit'],
+  // Its own process group: `cf dev` starts Wrangler, which starts workerd, and stop() ends them all.
+  detached: true,
 })
 const stop = () => {
-  dev.kill('SIGTERM')
+  process.kill(-dev.pid, 'SIGTERM')
   rmSync(state, { recursive: true, force: true })
 }
 process.on('exit', stop)

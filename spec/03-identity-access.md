@@ -131,7 +131,7 @@ understands.
 
 | Path | How | Principal |
 | --- | --- | --- |
-| **Service binding** (same account, preferred) | The app Worker binds to bordeaux's `BoardEntrypoint`. The binding's `props` (set in the *app's* wrangler config, which only the account controls) name the service and environment. `ctx.props` reaches the entrypoint over RPC and `fetch` (the spike, local workerd). | `bordeaux:service:<name>:<env>`, kind `deployment` |
+| **Service binding** (same account, preferred) | The app Worker binds to bordeaux's `BoardEntrypoint`. The binding's `props` (set in the *app's* Worker config, which only the account controls) name the service and environment. `ctx.props` reaches the entrypoint over RPC and `fetch` (the spike, local workerd). | `bordeaux:service:<name>:<env>`, kind `deployment` |
 | **Service token** (any host) | `bdx tokens create --service www --env production` mints a JWT from bordeaux's issuer: `sub=service:www:production`, `aud` = board URL, up to 90 days, revocable by `jti`. | `oidc:<board host>:service:www:production`, kind `workflow` |
 | **Foreign OIDC** (unchanged upstream) | GitHub Actions, GitLab, Buildkite, or any https issuer a grant names. `jose` runs on Workers. | `github:repo:<id>` or `oidc:<issuer>:<sub>` |
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Load test (spec 08, "Testing"): post, thread-read, and channel-threads latency on a board of
 // 10k and 100k messages, and what 1, 10, and 50 SSE tails add to a post. Runs against a fresh
-// local `wrangler dev` board (workerd and its SQLite, on this machine), through the Worker, as
+// local `cf dev` board (workerd and its SQLite, on this machine), through the Worker, as
 // a client sees it: auth, board(), RPC, and the Durable Object.
 //
 //   node scripts/load.mjs                                  # 10k and 100k, tails 0,1,10,50
@@ -44,13 +44,15 @@ const url = deployed ?? `http://127.0.0.1:${port}`
 const state = deployed ? null : mkdtempSync(join(tmpdir(), 'bordeaux-load-'))
 const dev = deployed
   ? null
-  : spawn('npx', ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--var', `BORDEAUX_URL:${url}`, '--var', 'BORDEAUX_DEV:1'], {
+  : spawn('npx', ['cf', 'dev', '--', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--var', `BORDEAUX_URL:${url}`, '--var', 'BORDEAUX_DEV:1'], {
       cwd: root,
-      env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+      env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CF_SEND_TELEMETRY: 'false' },
       stdio: ['ignore', 'ignore', 'inherit'],
+      // Its own process group: `cf dev` starts Wrangler, which starts workerd, and stop() ends them all.
+      detached: true,
     })
 const stop = () => {
-  dev?.kill('SIGTERM')
+  if (dev) process.kill(-dev.pid, 'SIGTERM')
   if (state) rmSync(state, { recursive: true, force: true })
 }
 process.on('exit', stop)

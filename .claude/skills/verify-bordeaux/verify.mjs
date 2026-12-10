@@ -97,10 +97,10 @@ async function up() {
   execFileSync('node', ['scripts/build.mjs'], { cwd: PKG, stdio: ['ignore', 'ignore', 'inherit'] })
   const [port, inspector] = [await freePort(), await freePort()]
   const url = `http://127.0.0.1:${port}`
-  const log = openSync(join(dir, 'wrangler.log'), 'a')
-  const dev = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--inspector-port', String(inspector), '--persist-to', state, '--var', `BORDEAUX_URL:${url}`, '--var', 'BORDEAUX_DEV:1'], {
+  const log = openSync(join(dir, 'dev.log'), 'a')
+  const dev = spawn('npx', ['cf', 'dev', '--', '--port', String(port), '--ip', '127.0.0.1', '--inspector-port', String(inspector), '--persist-to', state, '--var', `BORDEAUX_URL:${url}`, '--var', 'BORDEAUX_DEV:1'], {
     cwd: PKG,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CF_SEND_TELEMETRY: 'false' },
     stdio: ['ignore', log, log],
     detached: true,
   })
@@ -115,8 +115,8 @@ async function up() {
       const found = await (await fetch(`${url}/`)).json()
       if (found?.audience && found.url === url) break
     } catch {}
-    if (!alive(dev.pid)) fail(`wrangler dev exited: see ${join(dir, 'wrangler.log')}`)
-    if (tries > 90) fail(`no board at ${url} after 90 s: see ${join(dir, 'wrangler.log')}`)
+    if (!alive(dev.pid)) fail(`cf dev exited: see ${join(dir, 'dev.log')}`)
+    if (tries > 90) fail(`no board at ${url} after 90 s: see ${join(dir, 'dev.log')}`)
     await new Promise((r) => setTimeout(r, 1000))
   }
   process.env.BORDEAUX_VERIFY_RUN = id
@@ -130,7 +130,7 @@ async function doctor() {
   const { dir, run, evidence } = current()
   const rows = []
   const add = (check, ok, says) => rows.push([check, ok ? 'ok' : 'fix', says])
-  add('process', alive(run.pid), alive(run.pid) ? `wrangler dev, pid ${run.pid}` : `pid ${run.pid} is gone: verify.mjs down, then up`)
+  add('process', alive(run.pid), alive(run.pid) ? `cf dev, pid ${run.pid}` : `pid ${run.pid} is gone: verify.mjs down, then up`)
   const listener = spawnSync('lsof', ['-ti', `tcp:${run.port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
   const group = (pid) => spawnSync('ps', ['-o', 'pgid=', '-p', pid], { encoding: 'utf8' }).stdout.trim()
   const ours = listener.length > 0 && listener.every((pid) => group(pid) === String(run.pid))
@@ -141,7 +141,7 @@ async function doctor() {
   } catch {}
   add('discovery', discovery?.url === run.url, discovery ? `board ${discovery.version} at ${discovery.url}` : `${run.url} doesn't answer`)
   const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim()
-  add('revision', true, head === run.revision ? `started at ${run.revision}, HEAD now` : `started at ${run.revision}, HEAD is ${head}: wrangler dev reloads source, but restart for a clean board`)
+  add('revision', true, head === run.revision ? `started at ${run.revision}, HEAD now` : `started at ${run.revision}, HEAD is ${head}: cf dev reloads source, but restart for a clean board`)
   if (discovery) {
     const { token } = await person(dir, run, DEFAULT_PERSON)
     const answered = await fetch(`${run.url}/admin/doctor`, { headers: { authorization: `Bearer ${token()}` } })
@@ -202,8 +202,8 @@ function down() {
     for (let i = 0; i < 50 && alive(run.pid); i++) spawnSync('sleep', ['0.1'])
     if (alive(run.pid)) process.kill(-run.pid, 'SIGKILL')
   }
-  const log = existsSync(join(dir, 'wrangler.log')) ? readFileSync(join(dir, 'wrangler.log'), 'utf8') : ''
-  record(evidence, 'wrangler-log', log)
+  const log = existsSync(join(dir, 'dev.log')) ? readFileSync(join(dir, 'dev.log'), 'utf8') : ''
+  record(evidence, 'dev-log', log)
   rmSync(dir, { recursive: true, force: true })
   process.stderr.write(`stopped run ${id}; evidence kept in .verify/${id}/\n`)
 }

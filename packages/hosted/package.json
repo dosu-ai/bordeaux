@@ -4,8 +4,8 @@
   "description": "Dosu's hosted bordeaux: every team's board at <login>.board.dosu.ai (spec 09)",
   "type": "module",
   "scripts": {
-    "check": "wrangler deploy --dry-run --outdir .wrangler/check",
-    "deploy": "wrangler deploy",
+    "check": "cf build",
+    "deploy": "cf deploy",
     "test": "vitest run"
   },
   "dependencies": {
@@ -13,6 +13,7 @@
     "@vercel/board": "0.74.0"
   },
   "devDependencies": {
+    "cf": "^1.0.0",
     "vitest": "^4.1.0",
     "wrangler": "^4.168.0"
   }

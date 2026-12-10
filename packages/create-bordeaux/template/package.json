@@ -3,14 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --var BORDEAUX_DEV:1 --var BORDEAUX_URL:http://127.0.0.1:8787",
-    "deploy": "wrangler deploy"
+    "dev": "cf dev -- --var BORDEAUX_DEV:1 --var BORDEAUX_URL:http://127.0.0.1:8787",
+    "deploy": "cf deploy"
   },
   "dependencies": {
     "@dosu/bordeaux": "^0.7.0",
     "@vercel/board": "0.74.0"
   },
   "devDependencies": {
+    "cf": "^1.0.0",
     "wrangler": "^4.168.0"
   }
 }

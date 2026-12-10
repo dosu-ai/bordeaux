@@ -8,7 +8,7 @@ description: Start a throwaway local bordeaux board and drive it as people do, t
 bordeaux is upstream's board protocol on Cloudflare: a Worker, and a Durable Object per board.
 People reach it through `bdx` (`packages/bordeaux/src/cli/bdx.ts`), which embeds upstream's
 commands, and through its HTTP API and the inspector page at `/inspect`. This skill starts the
-real Worker under `wrangler dev`, signs made-up people in through the dev route, and runs the
+real Worker under `cf dev`, signs made-up people in through the dev route, and runs the
 built `bdx` as them.
 
 Everything goes through one helper, run from the repo root:
@@ -25,7 +25,7 @@ Everything goes through one helper, run from the repo root:
 eval "$(.claude/skills/verify-bordeaux/verify.mjs up)"
 ```
 
-`up` builds `dist/bdx.mjs` (the file npm ships), starts `wrangler dev` on a free port with a fresh
+`up` builds `dist/bdx.mjs` (the file npm ships), starts `cf dev` on a free port with a fresh
 `--persist-to` directory and `BORDEAUX_DEV=1`, and waits until the board answers discovery at its
 own URL. It then signs in person `1:ada`. It prints `export BORDEAUX_VERIFY_RUN=<id>`; every other
 command reads that variable. A tool whose shell forgets variables between calls sets it on each
@@ -40,7 +40,7 @@ helper never drives `pnpm dev`'s board on 8790 or a deployed one.
 .claude/skills/verify-bordeaux/verify.mjs doctor
 ```
 
-Read-only. It checks that the run's `wrangler dev` is alive, that it (not another process) owns the
+Read-only. It checks that the run's `cf dev` is alive, that it (not another process) owns the
 port, that discovery answers with the run's URL, which commit the run started at, that
 `/admin/doctor` reports every binding, and that the dev sign-in route is on. Exit 1 on any `fix`.
 Run it first, and again whenever something looks off. On `fix`, run `down`, then `up`.
@@ -113,4 +113,4 @@ longer need them.
 
 - [`verify.mjs`](verify.mjs) is the only helper. `verify.mjs` with no command prints its usage.
   The run's state lives in `$TMPDIR/bordeaux-verify-<run>/` (`run.json`, `state/`,
-  `config-<id>/`, `wrangler.log`) until `down`.
+  `config-<id>/`, `dev.log`) until `down`.

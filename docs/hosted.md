@@ -29,7 +29,7 @@ In the `dosu-ai` org, open **Settings → Developer settings → GitHub Apps →
 GitHub sends `installation` events to every App, so they need no box. A person's rename comes
 as `installation_target`, an org's as `organization`. After creating the App, note its **App
 ID** and **Client ID**, generate a **client secret**, and generate a **private key** (`.pem`).
-Put the two IDs in `packages/hosted/wrangler.jsonc` (`GITHUB_APP_ID`, `GITHUB_CLIENT_ID`): they
+Put the two IDs in `packages/hosted/cloudflare.config.ts` (`GITHUB_APP_ID`, `GITHUB_CLIENT_ID`): they
 aren't secret.
 
 ## 2. dosu.ai on Cloudflare
@@ -74,39 +74,40 @@ The nameservers are Cloudflare's, and `location` is `https://dosu.dev/`.
 
 ## 3. Resources and secrets
 
-From `packages/hosted`, signed in to Dosu's Cloudflare account (`npx wrangler login`):
+From `packages/hosted`, signed in to Dosu's Cloudflare account (`npx cf auth login`):
 
 ```bash
-npx wrangler r2 bucket create bordeaux-hosted-files
+npx cf r2 buckets create --name bordeaux-hosted-files
 ```
 
 ```bash
-npx wrangler queues create bordeaux-teams
+npx cf queues create --queue-name bordeaux-teams
 ```
 
 ```bash
-npx wrangler queues create bordeaux-teams-dead
+npx cf queues create --queue-name bordeaux-teams-dead
 ```
 
-The rate limiters' namespace IDs (9001 to 9003 in `wrangler.jsonc`) must be no other Worker's
+The rate limiters' namespace IDs (9001 to 9003 in `cloudflare.config.ts`) must be no other Worker's
 in the account, or they share counters: check the account's Workers for `ratelimits` first, and
 pick others if any is taken.
 
 ```bash
-npx wrangler secret put GITHUB_PRIVATE_KEY < bordeaux-ai.private-key.pem
+npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < bordeaux-ai.private-key.pem
 ```
 
 ```bash
-npx wrangler secret put GITHUB_CLIENT_SECRET
+npx cf workers secrets update GITHUB_CLIENT_SECRET
 ```
 
 ```bash
-npx wrangler secret put GITHUB_WEBHOOK_SECRET
+npx cf workers secrets update GITHUB_WEBHOOK_SECRET
 ```
 
-Each `secret put` prompts for its value. Before the first deploy, the first one asks to create
-the `bordeaux-hosted` Worker: say yes, and the deploy replaces its empty placeholder. Delete the
-`.pem` once it's in.
+Each `secrets update` without a pipe asks for its value and masks it as you type. It sets a
+secret on a Worker that exists, so on a new account deploy once (step 4) before this. Wrangler
+offered to make an empty Worker here; whether `cf` does was not checked. Delete the `.pem` once
+it's in.
 
 ## 4. Deploy
 
@@ -150,7 +151,7 @@ Record the date and what passed in spec 09's Testing section.
 
 ## 6. Logs and alerts
 
-`observability` in `wrangler.jsonc` turns on Workers Logs: every request, and every
+`observability` in `cloudflare.config.ts` turns on Workers Logs: every request, and every
 `console.error`, kept 7 days. The Worker reports each failure it handles that way (a team's
 daily job, a board's timer, a sign-up GitHub didn't answer), so Workers Issues sees it.
 
@@ -195,21 +196,21 @@ Both Apps send to one URL. The hub tells their events apart by the App ID GitHub
 each, and checks each against its own App's secret. After creating it, note its **App ID** and
 generate a **private key** (`.pem`). It needs no client secret.
 
-In `packages/hosted/wrangler.jsonc`'s `vars`, add the two names, which aren't secret:
+In `packages/hosted/cloudflare.config.ts`'s `env`, add the two names, which aren't secret:
 
-```jsonc
-"GITHUB_SYNC_APP_SLUG": "bordeaux-ai-sync",
-"GITHUB_SYNC_APP_ID": "<its App ID>",
+```ts
+GITHUB_SYNC_APP_SLUG: bindings.text('bordeaux-ai-sync'),
+GITHUB_SYNC_APP_ID: bindings.text('<its App ID>'),
 ```
 
 From `packages/hosted`, put its secrets:
 
 ```bash
-npx wrangler secret put GITHUB_SYNC_PRIVATE_KEY < bordeaux-ai-sync.private-key.pem
+npx cf workers secrets update GITHUB_SYNC_PRIVATE_KEY --type secret_text < bordeaux-ai-sync.private-key.pem
 ```
 
 ```bash
-npx wrangler secret put GITHUB_SYNC_WEBHOOK_SECRET
+npx cf workers secrets update GITHUB_SYNC_WEBHOOK_SECRET
 ```
 
 Delete the `.pem` once it's in, and deploy (step 4). Until all three are set, hosted sync is
@@ -265,24 +266,24 @@ Linear sends every linked workspace's events to that one URL, and the app's remo
 workspace too. After creating it, note its **client ID**, **client secret**, and the webhook's
 **signing secret**.
 
-In `packages/hosted/wrangler.jsonc`'s `vars`, add the client ID, which isn't secret:
+In `packages/hosted/cloudflare.config.ts`'s `env`, add the client ID, which isn't secret:
 
-```jsonc
-"LINEAR_SYNC_CLIENT_ID": "<its client ID>",
+```ts
+LINEAR_SYNC_CLIENT_ID: bindings.text('<its client ID>'),
 ```
 
 From `packages/hosted`, put its secrets, and the key that seals each team's tokens:
 
 ```bash
-npx wrangler secret put LINEAR_SYNC_CLIENT_SECRET
+npx cf workers secrets update LINEAR_SYNC_CLIENT_SECRET
 ```
 
 ```bash
-npx wrangler secret put LINEAR_SYNC_WEBHOOK_SECRET
+npx cf workers secrets update LINEAR_SYNC_WEBHOOK_SECRET
 ```
 
 ```bash
-openssl rand -base64 32 | npx wrangler secret put BORDEAUX_SYNC_KEY
+openssl rand -base64 32 | npx cf workers secrets update BORDEAUX_SYNC_KEY --type secret_text
 ```
 
 Nobody needs to see `BORDEAUX_SYNC_KEY`, so it goes straight from `openssl` to the Worker. A new
@@ -334,20 +335,20 @@ answers. The authorize URL lists the scopes itself, so a scope added here and no
 `slackTeamSync` isn't asked for. After creating it, note its **client ID**, **client secret**,
 and **signing secret**, from Basic Information.
 
-In `packages/hosted/wrangler.jsonc`'s `vars`, add the client ID, which isn't secret:
+In `packages/hosted/cloudflare.config.ts`'s `env`, add the client ID, which isn't secret:
 
-```jsonc
-"SLACK_SYNC_CLIENT_ID": "<its client ID>",
+```ts
+SLACK_SYNC_CLIENT_ID: bindings.text('<its client ID>'),
 ```
 
 From `packages/hosted`, put its secrets:
 
 ```bash
-npx wrangler secret put SLACK_SYNC_CLIENT_SECRET
+npx cf workers secrets update SLACK_SYNC_CLIENT_SECRET
 ```
 
 ```bash
-npx wrangler secret put SLACK_SYNC_SIGNING_SECRET
+npx cf workers secrets update SLACK_SYNC_SIGNING_SECRET
 ```
 
 `BORDEAUX_SYNC_KEY` is set already (step 8); if not, set it as step 8 does. Deploy (step 4). None
@@ -421,11 +422,11 @@ day's cron tries it again.
 
 ## Locally
 
-`wrangler dev` sends every request to the first route's host, so hosted mode runs on a laptop
-from `packages/bordeaux` instead, with its own config:
+The dev server sends every request to the first route's host, so hosted mode runs on a laptop
+from `packages/bordeaux` instead, in its `hosted` mode:
 
 ```bash
-npx wrangler dev -c wrangler.hosted.jsonc
+npx cf dev --mode hosted
 ```
 
 ```bash
