@@ -9,15 +9,17 @@ import { directory } from './auth.ts'
 import { member, REFRESH_TTL_MS } from './broker.ts'
 import type { Session } from './directory.ts'
 import type { BordeauxEnv } from './env.ts'
-import { CALLBACK, githubWebSignIn, returnOf } from './inspect.ts'
+import { sha256 } from '../engine/files.ts'
+import { CALLBACK, githubAuthorizeUrl, githubWebSignIn, returnOf } from './inspect.ts'
+import { cookie, cookies, devPeople, escape, HEADERS, page, randomHex, redirect } from './web.ts'
 import { Lru } from './lru.ts'
 import { mcpAudience, type Team } from './team.ts'
 
-export const AUTHORIZE = '/auth/authorize'
-export const REGISTER = '/auth/register'
+const AUTHORIZE = '/auth/authorize'
+const REGISTER = '/auth/register'
 const TOKEN = '/auth/token'
 /** RFC 9728's path for `<team URL>/mcp`, and the bare one clients try next. */
-export const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp'
+const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp'
 const RESOURCE_METADATA_ROOT = '/.well-known/oauth-protected-resource'
 const SERVER_METADATA = '/.well-known/oauth-authorization-server'
 
@@ -34,17 +36,17 @@ const STATE_COOKIE = 'bx_mcp_state'
 
 /** What every OAuth answer carries: no caching, and any page may read it, since no cookie rides with it. */
 export const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version' }
-const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { ...HEADERS, ...CORS, ...headers } })
-export const oauthError = (status: number, error: string, description: string) => json(status, { error, error_description: description })
-
-const hex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
+/** An OAuth error answer (RFC 6749 §5.2), for every route under `/auth/`. */
+export const oauthError = (status: number, error: string, description: string, extra: Record<string, unknown> = {}) => json(status, { error, error_description: description, ...extra })
+/** A CORS preflight's answer: it grants nothing, since no cookie rides with these routes. */
+const preflight = () => new Response(null, { status: 204, headers: CORS })
 
 /** The discovery documents, or null for another path. */
 export function metadata(request: Request, team: Team): Response | null {
   const { pathname } = new URL(request.url)
   if (pathname !== RESOURCE_METADATA && pathname !== RESOURCE_METADATA_ROOT && pathname !== SERVER_METADATA) return null
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
+  if (request.method === 'OPTIONS') return preflight()
   if (request.method !== 'GET' && request.method !== 'HEAD') return oauthError(405, 'invalid_request', 'GET only')
   const cached = { 'cache-control': 'public, max-age=300' }
   if (pathname === SERVER_METADATA)
@@ -107,6 +109,7 @@ const documents = new Lru<string, { client: Client; until: number }>(200)
 async function documentClient(id: string): Promise<Client | string> {
   const kept = documents.get(id)
   if (kept && kept.until > Date.now()) return kept.client
+  if (kept) documents.delete(id)
   const url = URL.parse(id)
   if (!url || url.protocol !== 'https:' || url.pathname === '/' || url.hash || url.username || url.password) return 'a client_id URL is HTTPS, with a path'
   if (LOOPBACK.has(url.hostname) || /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith('[')) return "a client_id URL names a host, not an address"
@@ -126,8 +129,8 @@ async function documentClient(id: string): Promise<Client | string> {
   if (doc.client_id !== id) return "the client metadata's client_id isn't its own URL"
   if (!Array.isArray(doc.redirect_uris) || doc.redirect_uris.length === 0 || !doc.redirect_uris.every(redirectable)) return 'the client metadata lists no redirect_uris this server takes'
   const client = { id, name: typeof doc.client_name === 'string' && doc.client_name ? doc.client_name.slice(0, 100) : url.host, redirects: doc.redirect_uris as string[], verified: true }
-  const age = Number(/max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 300)
-  documents.set(id, { client, until: Date.now() + Math.min(age, 3600) * 1000 })
+  const age = Math.min(Number(/max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 300), 3600)
+  if (age > 0) documents.set(id, { client, until: Date.now() + age * 1000 })
   return client
 }
 
@@ -152,8 +155,9 @@ async function register(request: Request, env: BordeauxEnv, team: Team): Promise
   if (!Array.isArray(redirects) || redirects.length === 0 || redirects.length > 10 || !redirects.every(redirectable))
     return oauthError(400, 'invalid_redirect_uri', 'redirect_uris: 1 to 10 URIs, each HTTPS, HTTP on localhost, or an app scheme')
   const name = typeof body.client_name === 'string' && body.client_name.trim() ? body.client_name.trim().slice(0, 100) : 'an unnamed app'
-  const id = `bxc_${hex(16)}`
-  await directory(env, team).registerClient(id, { name, redirect_uris: redirects })
+  const id = `bxc_${randomHex(16)}`
+  if ((await directory(env, team).registerClient(id, { name, redirect_uris: redirects })) === 'full')
+    return json(429, { error: 'temporarily_unavailable', error_description: 'too many apps registered here and not used yet: try again tomorrow' }, { 'retry-after': '3600' })
   // Every client here is public: it proves itself with PKCE, never a secret (MCP's clients are apps people run).
   return json(201, {
     client_id: id,
@@ -177,40 +181,17 @@ function back(team: Team, asked: Pick<Asked, 'redirect' | 'state'>, params: Reco
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
   if (asked.state !== null) url.searchParams.set('state', asked.state)
   url.searchParams.set('iss', team.url)
-  headers.set('location', url.toString())
-  for (const [key, value] of Object.entries(HEADERS)) headers.set(key, value)
-  return new Response(null, { status: 302, headers })
+  return redirect(url.toString(), headers)
 }
 
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
-function page(status: number, title: string, body: string, headers: Headers = new Headers()): Response {
-  for (const [key, value] of Object.entries(HEADERS)) headers.set(key, value)
-  headers.set('content-type', 'text/html; charset=utf-8')
-  headers.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+/** A sign-in page: it keeps its Origin on the consent's POST (a no-referrer page posts `Origin: null`), and is never framed. */
+const signInPage = (status: number, title: string, body: string, headers: Headers = new Headers()) => {
+  headers.set('referrer-policy', 'same-origin')
   headers.set('x-frame-options', 'DENY')
-  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>🍷 ${escape(title)}</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:34em;margin:4em auto;padding:0 1em}button{font:inherit;padding:.4em 1em;margin-right:.5em}.note{color:#555}</style>
-${body}`
-  return new Response(html, { status, headers })
+  return page(`🍷 ${title}`, body, status, headers)
 }
 
-const failure = (status: number, message: string) => page(status, 'sign-in failed', `<h1>🍷 sign-in failed</h1><p>${escape(message)}</p>`)
-
-function cookie(team: Team, name: string, value: string, path: string, maxAge: number): string {
-  const secure = team.url.startsWith('https:') ? '; Secure' : ''
-  return `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
-}
-
-const cookieOf = (request: Request, name: string) =>
-  (request.headers.get('cookie') ?? '')
-    .split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${name}=`))
-    ?.slice(name.length + 1)
-
-/** Whether a dev board signs people in as made-up people, as its inspector does. */
-const devSignIn = (env: BordeauxEnv) => env.BORDEAUX_DEV === '1' && (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
+const failure = (status: number, message: string, headers?: Headers) => signInPage(status, 'sign-in failed', `<h1>🍷 sign-in failed</h1><p>${escape(message)}</p>`, headers)
 
 /** `GET /auth/authorize`: checks the request, then shows the person who asks. */
 async function authorize(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
@@ -222,14 +203,15 @@ async function authorize(request: Request, env: BordeauxEnv, team: Team): Promis
   if (typeof client === 'string') return failure(400, client)
   if (!listed(client, redirect)) return failure(400, `${client.name} didn't list that redirect_uri`)
   const state = params.get('state')
-  const refuse = (error: string, description: string) => back(team, { redirect, state }, { error, error_description: description })
+  // A client that registered itself is anyone's: a page, so the board never forwards a stranger's link (RFC 9700 §4.11.2).
+  const refuse = (error: string, description: string) => (client.verified ? back(team, { redirect, state }, { error, error_description: description }) : failure(400, `${error}: ${description}`))
   if (params.get('response_type') !== 'code') return refuse('unsupported_response_type', 'response_type: code')
   const challenge = params.get('code_challenge') ?? ''
   if (params.get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9._~-]{43,128}$/.test(challenge)) return refuse('invalid_request', 'PKCE with code_challenge_method S256 is required')
   const resource = params.get('resource')
   if (resource !== null && resource !== mcpAudience(team)) return refuse('invalid_target', `resource: this server signs in to ${mcpAudience(team)} only`)
 
-  const id = hex(16)
+  const id = randomHex(16)
   await directory(env, team).holdGrant('consent', id, { client: client.id, name: client.name, verified: client.verified, redirect, challenge, state } satisfies Asked, CONSENT_MS)
   const headers = new Headers()
   // The consent is this browser's: another page can't submit it for the person.
@@ -240,15 +222,15 @@ async function authorize(request: Request, env: BordeauxEnv, team: Team): Promis
     client.verified ? `It names itself at ${escape(new URL(client.id).host)}.` : 'It registered itself here, so its name is its own word.',
     local ? 'It runs on your computer: continue only if you just started it.' : '',
   ].filter(Boolean)
-  const dev = devSignIn(env) ? '<p class="note">A local board: sign in as a made-up person. <label>GitHub user ID <input name="id" value="1" inputmode="numeric"></label></p>' : ''
-  return page(
+  const dev = devPeople(env) ? '<p>A local board: sign in as a made-up person. <label>GitHub user ID <input name="id" value="1" inputmode="numeric"></label></p>' : ''
+  return signInPage(
     200,
     'sign in',
     `<h1>🍷 ${escape(client.name)} wants your board</h1>
 <p><b>${escape(client.name)}</b> asks to read and write the boards at <b>${escape(new URL(team.url).host)}</b> as you, with what you can do there.</p>
 <p>It will get you back at <b>${escape(to.host || to.protocol)}</b>. ${notes.join(' ')}</p>
 <form method="post" action="${AUTHORIZE}"><input type="hidden" name="request" value="${id}">${dev}
-<button type="submit" name="decision" value="allow">Continue${devSignIn(env) ? '' : ' with GitHub'}</button><button type="submit" name="decision" value="deny">Cancel</button></form>`,
+<button type="submit" name="decision" value="allow">Continue${devPeople(env) ? '' : ' with GitHub'}</button><button type="submit" name="decision" value="deny">Cancel</button></form>`,
     headers,
   )
 }
@@ -259,31 +241,25 @@ async function consent(request: Request, env: BordeauxEnv, team: Team): Promise<
   if (request.headers.get('origin') !== new URL(team.url).origin) return failure(403, 'answer from the sign-in page itself')
   const form = await request.formData().catch(() => null)
   const id = String(form?.get('request') ?? '')
-  if (!id || cookieOf(request, CONSENT_COOKIE) !== id) return failure(400, 'this sign-in has expired or came from another browser: start again from your app')
+  if (!id || cookies(request)[CONSENT_COOKIE] !== id) return failure(400, 'this sign-in has expired or came from another browser: start again from your app')
   const asked = (await directory(env, team).takeGrant('consent', id)) as Asked | null
   if (!asked) return failure(400, 'this sign-in has expired: start again from your app')
   const headers = new Headers()
   headers.append('set-cookie', cookie(team, CONSENT_COOKIE, '', AUTHORIZE, 0))
   if (form?.get('decision') !== 'allow') return back(team, asked, { error: 'access_denied', error_description: 'the person said no' }, headers)
 
-  if (devSignIn(env)) {
+  if (devPeople(env)) {
     const person = String(form?.get('id') ?? '1')
     if (!/^\d+$/.test(person)) return failure(400, 'a GitHub user ID is a number')
     return finish(env, team, asked, { id: person, login: `dev${person}`, owner: false }, headers)
   }
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return failure(501, 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
   // GitHub's web flow, back through the inspector's callback: an App lists at most 10.
-  const state = hex(16)
+  const state = randomHex(16)
+  const github = githubAuthorizeUrl(env, team, state)
+  if (!github) return failure(501, 'this board has no GitHub App to sign in with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
   await directory(env, team).holdGrant('github', state, asked, CONSENT_MS)
-  const github = returnOf(env, team, state)
-  const url = new URL('https://github.com/login/oauth/authorize')
-  url.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
-  url.searchParams.set('redirect_uri', github.redirect)
-  url.searchParams.set('state', github.state)
   headers.append('set-cookie', cookie(team, STATE_COOKIE, state, CALLBACK, CONSENT_MS / 1000))
-  headers.set('location', url.toString())
-  for (const [key, value] of Object.entries(HEADERS)) headers.set(key, value)
-  return new Response(null, { status: 302, headers })
+  return redirect(github, headers)
 }
 
 /**
@@ -292,16 +268,16 @@ async function consent(request: Request, env: BordeauxEnv, team: Team): Promise<
  */
 export async function mcpCallback(request: Request, env: BordeauxEnv, team: Team): Promise<Response | null> {
   const url = new URL(request.url)
-  const state = cookieOf(request, STATE_COOKIE)
+  const state = cookies(request)[STATE_COOKIE]
   if (!state || returnOf(env, team, state).state !== url.searchParams.get('state')) return null
   const headers = new Headers()
   headers.append('set-cookie', cookie(team, STATE_COOKIE, '', CALLBACK, 0))
   const asked = (await directory(env, team).takeGrant('github', state)) as Asked | null
-  if (!asked) return failure(400, 'this sign-in has expired: start again from your app')
+  if (!asked) return failure(400, 'this sign-in has expired: start again from your app', headers)
   const code = url.searchParams.get('code')
   if (!code) return back(team, asked, { error: 'access_denied', error_description: `GitHub didn't sign you in: ${url.searchParams.get('error') ?? 'no code'}` }, headers)
   const signed = await githubWebSignIn(env, team, code)
-  if ('error' in signed) return failure(400, signed.error)
+  if ('error' in signed) return back(team, asked, { error: 'server_error', error_description: signed.error }, headers)
   const who = await member(fetch, team, signed.token)
   if (who instanceof Response) {
     const { error, error_description } = (await who.json()) as { error: string; error_description: string }
@@ -312,7 +288,7 @@ export async function mcpCallback(request: Request, env: BordeauxEnv, team: Team
 
 /** The person signed in: the client gets a code for them, good once, for a minute. */
 async function finish(env: BordeauxEnv, team: Team, asked: Asked, who: { id: string; login: string; owner: boolean }, headers: Headers): Promise<Response> {
-  const code = `bxa_${hex(32)}`
+  const code = `bxa_${randomHex(32)}`
   const redirect = new URL(asked.redirect)
   const origin = redirect.protocol === 'https:' ? { origin: redirect.origin } : {}
   const session: Session = { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS, client: asked.client, ...origin }
@@ -327,16 +303,14 @@ export async function redeem(env: BordeauxEnv, team: Team, body: Record<string, 
   const held = (await directory(env, team).takeGrant('code', body.code)) as { asked: Asked; session: Session } | null
   if (!held) return oauthError(400, 'invalid_grant', 'that code is unknown, used, or expired: sign in again')
   if (held.asked.client !== body.client_id || held.asked.redirect !== body.redirect_uri) return oauthError(400, 'invalid_grant', "that code wasn't issued to this client and redirect_uri")
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.code_verifier)))
-  const computed = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-  if (computed !== held.asked.challenge) return oauthError(400, 'invalid_grant', "code_verifier doesn't match the code_challenge")
+  if ((await sha256(body.code_verifier)) !== held.asked.challenge) return oauthError(400, 'invalid_grant', "code_verifier doesn't match the code_challenge")
   return held.session
 }
 
 /** The routes under `/auth/` that MCP's clients use, or null for the broker's own. */
 export async function oauth(request: Request, env: BordeauxEnv, team: Team): Promise<Response | null> {
   const { pathname } = new URL(request.url)
-  if (request.method === 'OPTIONS' && (pathname === TOKEN || pathname === REGISTER)) return new Response(null, { status: 204, headers: CORS })
+  if (request.method === 'OPTIONS' && (pathname === TOKEN || pathname === REGISTER)) return preflight()
   if (pathname === REGISTER) return request.method === 'POST' ? register(request, env, team) : oauthError(405, 'invalid_request', 'POST only')
   if (pathname !== AUTHORIZE) return null
   if (request.method === 'GET') return authorize(request, env, team)

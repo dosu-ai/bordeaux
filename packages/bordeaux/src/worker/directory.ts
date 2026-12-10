@@ -27,6 +27,9 @@ export type Session = { id: string; login: string; owner: boolean; checkedAt: nu
 
 /** How long a registered OAuth client is kept once unused (spec 10). */
 const CLIENT_IDLE_MS = 30 * 24 * 3600 * 1000
+/** How long a registered client that never signed anyone in is kept, and how many such the team keeps at once. */
+const UNSEEN_CLIENT_MS = 24 * 3600 * 1000
+const UNSEEN_CLIENTS_MAX = 1000
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
 const digest = async (text: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
@@ -44,7 +47,7 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     ctx.storage.sql.exec('create table if not exists bx_refresh (hash text primary key, data text not null, expires_at integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_revoked (jti text primary key, until integer not null)')
     // MCP's OAuth (spec 10): clients registered by DCR, and what a sign-in holds for a few minutes (a consent, a code).
-    ctx.storage.sql.exec('create table if not exists bx_oauth_clients (id text primary key, data text not null, used_at integer not null)')
+    ctx.storage.sql.exec('create table if not exists bx_oauth_clients (id text primary key, data text not null, used_at integer not null, seen integer not null default 0)')
     ctx.storage.sql.exec('create table if not exists bx_oauth_grants (hash text primary key, kind text not null, data text not null, expires_at integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_owners (principal text primary key, until integer not null)')
     ctx.storage.sql.exec('create table if not exists bx_boards (name text primary key, by text not null, created_at integer not null)')
@@ -111,24 +114,34 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     return token
   }
 
-  /** Spends a refresh token: the sign-in it kept, which the caller keeps going under a new one, or null. */
-  async takeSession(token: string): Promise<Session | null> {
+  /**
+   * Spends a refresh token: the sign-in it kept, which the caller keeps going under a new one, or
+   * null. An MCP client's sign-in is spent only by that client: for another, it's 'other_client',
+   * and the token still works.
+   */
+  async takeSession(token: string, client?: string): Promise<Session | null | 'other_client'> {
     const hash = await digest(token)
     const [row] = this.ctx.storage.sql.exec<{ data: string; expires_at: number }>('select data, expires_at from bx_refresh where hash = ?', hash).toArray()
+    const session = row && Number(row.expires_at) >= Date.now() ? (JSON.parse(row.data) as Session) : null
+    if (session?.client !== undefined && session.client !== client) return 'other_client'
     this.ctx.storage.sql.exec('delete from bx_refresh where hash = ? or expires_at < ?', hash, Date.now())
-    if (!row || Number(row.expires_at) < Date.now()) return null
-    return JSON.parse(row.data) as Session
+    return session
   }
 
-  /** Keeps a client that registered itself (RFC 7591), and forgets those unused for 30 days. */
-  async registerClient(id: string, data: unknown): Promise<void> {
-    this.ctx.storage.sql.exec('delete from bx_oauth_clients where used_at < ?', Date.now() - CLIENT_IDLE_MS)
-    this.ctx.storage.sql.exec('insert into bx_oauth_clients (id, data, used_at) values (?, ?, ?)', id, JSON.stringify(data), Date.now())
+  /**
+   * Keeps a client that registered itself (RFC 7591), or 'full'. A client never used to sign in is
+   * forgotten after a day, and any client after 30 days unused, so registering can't fill the directory.
+   */
+  async registerClient(id: string, data: unknown): Promise<void | 'full'> {
+    this.ctx.storage.sql.exec('delete from bx_oauth_clients where used_at < ? or (seen = 0 and used_at < ?)', Date.now() - CLIENT_IDLE_MS, Date.now() - UNSEEN_CLIENT_MS)
+    const [row] = this.ctx.storage.sql.exec<{ n: number }>('select count(*) as n from bx_oauth_clients where seen = 0').toArray()
+    if (Number(row?.n ?? 0) >= UNSEEN_CLIENTS_MAX) return 'full'
+    this.ctx.storage.sql.exec('insert into bx_oauth_clients (id, data, used_at, seen) values (?, ?, ?, 0)', id, JSON.stringify(data), Date.now())
   }
 
   /** A registered client, marked used, or null. */
   async client(id: string): Promise<unknown> {
-    const [row] = this.ctx.storage.sql.exec<{ data: string }>('update bx_oauth_clients set used_at = ? where id = ? and used_at >= ? returning data', Date.now(), id, Date.now() - CLIENT_IDLE_MS).toArray()
+    const [row] = this.ctx.storage.sql.exec<{ data: string }>('update bx_oauth_clients set used_at = ?, seen = 1 where id = ? and used_at >= ? returning data', Date.now(), id, Date.now() - CLIENT_IDLE_MS).toArray()
     return row ? JSON.parse(row.data) : null
   }
 
@@ -140,8 +153,8 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
 
   /** Takes a held step once: what it held, or null for one unknown, of another kind, taken, or expired. */
   async takeGrant(kind: string, secret: string): Promise<unknown> {
-    const [row] = this.ctx.storage.sql.exec<{ data: string; kind: string; expires_at: number }>('delete from bx_oauth_grants where hash = ? returning data, kind, expires_at', await digest(secret)).toArray()
-    return row && row.kind === kind && Number(row.expires_at) >= Date.now() ? JSON.parse(row.data) : null
+    const [row] = this.ctx.storage.sql.exec<{ data: string; expires_at: number }>('delete from bx_oauth_grants where hash = ? and kind = ? returning data, expires_at', await digest(secret), kind).toArray()
+    return row && Number(row.expires_at) >= Date.now() ? JSON.parse(row.data) : null
   }
 
   /** Records whether a person is a board owner, as their last sign-in or renewal found, until it ends. */

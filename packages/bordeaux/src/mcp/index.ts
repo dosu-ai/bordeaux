@@ -58,7 +58,7 @@ async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise
   } catch (error) {
     if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: sign in again, or get another with bdx token --mcp')
     // Only a token that fails as a token is the client's to fix; a key or directory fault is ours.
-    if (error instanceof errors.JOSEError) return unauthorized(team, `this token isn't for ${mcpAudience(team)}: get one with bdx token --mcp`)
+    if (error instanceof errors.JOSEError) return unauthorized(team, `this token isn't for ${mcpAudience(team)}: sign in again, or get one with bdx token --mcp`)
     throw error
   }
 }
@@ -67,20 +67,35 @@ async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise
  * A request from a browser page must come from the team's own origin or, for a token an OAuth
  * client got, that client's (MCP's DNS-rebinding rule); a client with no page sends none.
  */
-function allowedOrigin(request: Request, team: Team, person: Person | null): boolean {
+const allowedOrigin = (origin: string | null, team: Team, person: Person) => origin === null || origin === new URL(team.url).origin || origin === person.origin
+
+/**
+ * The server, with CORS for a browser page: a preflight grants nothing, since every call needs a
+ * bearer token, and an answer is readable by the origin the call was let in from.
+ */
+export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
   const origin = request.headers.get('origin')
-  return origin === null || origin === new URL(team.url).origin || (person?.origin !== undefined && origin === person.origin)
+  if (request.method === 'OPTIONS')
+    return new Response(null, {
+      status: 204,
+      headers: { ...HEADERS, ...(origin ? { 'access-control-allow-origin': origin } : {}), 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, x-board-profile', 'access-control-max-age': '600', vary: 'origin' },
+    })
+  const response = await serve(request, env, team, origin)
+  if (origin !== null && response.status !== 403) {
+    response.headers.set('access-control-allow-origin', origin)
+    response.headers.set('access-control-expose-headers', 'www-authenticate')
+    response.headers.append('vary', 'origin')
+  }
+  return response
 }
 
-export async function mcp(request: Request, env: BordeauxEnv, team: Team): Promise<Response> {
-  const forbidden = () => Response.json({ error: { code: 'forbidden', message: 'this origin may not call the MCP server' } }, { status: 403, headers: HEADERS })
-  if (!allowedOrigin(request, team, null) && !bearer(request)) return forbidden()
+async function serve(request: Request, env: BordeauxEnv, team: Team, origin: string | null): Promise<Response> {
   // Stateless: no stream for the server to speak first on, and no session to end.
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...HEADERS, allow: 'POST' } })
 
   const person = await personOf(request, env, team)
   if (person instanceof Response) return person
-  if (!allowedOrigin(request, team, person)) return forbidden()
+  if (!allowedOrigin(origin, team, person)) return Response.json({ error: { code: 'forbidden', message: 'this origin may not call the MCP server' } }, { status: 403, headers: HEADERS })
 
   let body: Uint8Array
   try {

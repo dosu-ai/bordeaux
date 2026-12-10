@@ -12,6 +12,7 @@ import { member, renewed, tokensFor, REFRESH_TTL_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import type { Team } from './team.ts'
 import { mcpCallback } from './oauth.ts'
+import { cookie, cookies, devPeople, HEADERS, randomHex } from './web.ts'
 
 /** The page's credential for its proxy: no secret, a header no other site's page can send without asking first (upstream's). */
 const TOKEN = 'page'
@@ -36,7 +37,6 @@ const ACCESS_COOKIE = 'bx_inspect'
 const REFRESH_COOKIE = 'bx_inspect_refresh'
 const STATE_COOKIE = 'bx_inspect_state'
 
-const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const text = (status: number, body: string, headers: HeadersInit = {}) =>
   new Response(body, { status, headers: { ...HEADERS, 'content-type': 'text/plain; charset=utf-8', ...headers } })
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: HEADERS })
@@ -69,20 +69,6 @@ export async function inspect(request: Request, env: BordeauxEnv, board: Inspect
 
 // --- Who's looking: a sign-in kept in two cookies on the board's /inspect path. ---
 
-const cookies = (request: Request) =>
-  Object.fromEntries(
-    (request.headers.get('cookie') ?? '')
-      .split(';')
-      .map((part) => part.trim().split('='))
-      .filter((pair) => pair.length >= 2)
-      .map(([name, ...value]) => [name!, decodeURIComponent(value.join('='))]),
-  ) as Record<string, string | undefined>
-
-function cookie(team: Team, name: string, value: string, path: string, maxAge: number): string {
-  const secure = team.url.startsWith('https:') ? '; Secure' : ''
-  return `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`
-}
-
 /** When a token expires, as its payload says: the board checks the rest. */
 function expiryOf(token: string): number {
   try {
@@ -111,7 +97,9 @@ async function signedIn(request: Request, env: BordeauxEnv, board: InspectedBoar
   const left = access ? expiryOf(access) - Date.now() : 0
   if (access && left > RENEW_MS) return { token: access, headers: {} }
   const refresh = jar[REFRESH_COOKIE]
-  const session = refresh ? await directory(env, board.team).takeSession(refresh) : null
+  const taken = refresh ? await directory(env, board.team).takeSession(refresh) : null
+  // An MCP client's sign-in is that client's: never the inspector's.
+  const session = taken === 'other_client' ? null : taken
   const next = session && (await renewed(env, board.team, session, fetch))
   if (!next || next instanceof Response) return access && left > 0 ? { token: access, headers: {} } : null
   const tokens = await tokensFor(env, board.team, next, board.url)
@@ -122,22 +110,17 @@ async function login(request: Request, env: BordeauxEnv, board: InspectedBoard):
   const url = new URL(request.url)
   const home = new URL(`${board.base}/`, url).toString()
   // A local board that can't run GitHub's web flow signs in as a made-up person, as `POST /__dev/token` does.
-  if (env.BORDEAUX_DEV === '1' && (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)) {
+  if (devPeople(env)) {
     const id = /^\d+$/.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id')! : '1'
     const tokens = await tokensFor(env, board.team, { id, login: url.searchParams.get('login') ?? `dev${id}`, owner: false, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, board.url)
     const headers = sessionCookies(board.team, board.base, tokens)
     headers.set('location', home)
     return new Response(null, { status: 302, headers })
   }
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
-    return text(501, 'this board has no GitHub App to sign in to its inspector with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
-  const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
-  const authorize = new URL('https://github.com/login/oauth/authorize')
-  const back = returnOf(env, board.team, state)
-  authorize.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
-  authorize.searchParams.set('redirect_uri', back.redirect)
-  authorize.searchParams.set('state', back.state)
-  const headers = new Headers({ location: authorize.toString(), ...HEADERS })
+  const state = randomHex(16)
+  const authorize = githubAuthorizeUrl(env, board.team, state)
+  if (!authorize) return text(501, 'this board has no GitHub App to sign in to its inspector with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
+  const headers = new Headers({ location: authorize, ...HEADERS })
   // Which board to come back to rides with the state, which only this browser has.
   headers.append('set-cookie', cookie(board.team, STATE_COOKIE, `${state}.${board.name ?? ''}`, CALLBACK, 600))
   return new Response(null, { status: 302, headers })
@@ -165,6 +148,17 @@ async function callback(request: Request, env: BordeauxEnv, team: Team): Promise
   headers.append('set-cookie', cookie(team, STATE_COOKIE, '', CALLBACK, 0))
   headers.set('location', `${base}/`)
   return new Response(null, { status: 302, headers })
+}
+
+/** Where to send a person to sign in with GitHub's web flow, back to this team with `state`, or null for a board with no GitHub App. */
+export function githubAuthorizeUrl(env: BordeauxEnv, team: Team, state: string): string | null {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return null
+  const back = returnOf(env, team, state)
+  const url = new URL('https://github.com/login/oauth/authorize')
+  url.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
+  url.searchParams.set('redirect_uri', back.redirect)
+  url.searchParams.set('state', back.state)
+  return url.toString()
 }
 
 /** A code from GitHub's web flow, back at this team's callback, as a GitHub token: used once, to check membership, and never kept. */

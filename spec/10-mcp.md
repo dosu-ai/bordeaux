@@ -168,16 +168,22 @@ loops with the `cursor` it answers.
   endpoints answer any origin (CORS `*`): no cookie rides with them.
 - **The consent** is held in the DirectoryDO for 10 minutes under an unguessable ID, which a cookie
   on `/auth/authorize` binds to the browser it was shown in. The answer is a form POST that must
-  carry the team's `Origin`. A dev board with no GitHub App signs in as a made-up person there, as
-  the inspector does.
+  carry the team's `Origin`, so the page's referrer policy is `same-origin`: a `no-referrer` page
+  posts `Origin: null`. Checked in Chromium against `wrangler dev` on 2026-12-10. A dev board with
+  no GitHub App signs in as a made-up person there, as the inspector does.
+- **A client that registered itself is anyone's**, so `authorize` answers its bad request with a
+  page, never a redirect: the board doesn't forward a stranger's link (RFC 9700 §4.11.2). A client
+  named by its metadata document is told at its redirect.
 - **The code** is held for a minute and spent by the first exchange, right or wrong. It is bound
   to its client, its redirect, and its PKCE challenge; the exchange checks all three.
 - **The sign-in is the client's.** Its session keeps the client's ID, so its refresh token renews
-  only for that client and only for `<team URL>/mcp`; a refresh token rotates on each use, as
-  `bdx`'s do. `/auth/token` takes a form (RFC 6749) as well as `bdx`'s JSON, and `resource` as
+  only for that client and only for `<team URL>/mcp`, and a request from another client, or for
+  another audience, doesn't spend it. The inspector never takes one. A refresh token rotates on
+  each use, as `bdx`'s do. `/auth/token` takes a form (RFC 6749) as well as `bdx`'s JSON, and `resource` as
   well as `audience`.
-- **Registrations** live in the DirectoryDO's `bx_oauth_clients`, pruned when one has gone 30 days
-  unused, at the next registration. A metadata document is fetched over HTTPS only, at most 5 KB,
+- **Registrations** live in the DirectoryDO's `bx_oauth_clients`, pruned at the next registration:
+  a client that never signed anyone in after a day, any client after 30 days unused. A team keeps
+  at most 1,000 never-used clients at once; past that, `/auth/register` answers 429. A metadata document is fetched over HTTPS only, at most 5 KB,
   with a 5 s timeout and no redirects, from a host name (not an address), and kept per isolate
   for its `max-age`, at most an hour.
 - **Not built:** the per-call session check (`sid`). An MCP access token lives out its hour; a
@@ -274,7 +280,9 @@ own.
   spec's DNS-rebinding rule. A browser-based client sends its own, so the list is the
   clients' redirect origins, not only the board's. **As built:** the team's own origin, none, or,
   for a token an OAuth client got, the origin of the HTTPS redirect it signed in with, which the
-  token carries as `client_origin`; any other is 403, after the token is checked.
+  token carries as `client_origin`; any other is 403, after the token is checked. `/mcp` answers a
+  CORS preflight from any origin (it grants nothing without a token) and lets the allowed origin
+  read the answer.
 
 ## What changes elsewhere
 

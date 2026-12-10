@@ -7,7 +7,7 @@ import type { BordeauxEnv } from './env.ts'
 import { membershipOf } from './github-app.ts'
 import { takesAudience } from './boards.ts'
 import { mcpAudience, type Team } from './team.ts'
-import { CORS, oauth, redeem } from './oauth.ts'
+import { CORS, oauth, oauthError, redeem } from './oauth.ts'
 
 /** How long an access token lasts: the most `vb` and agents hold one before asking for another. */
 export const ACCESS_TTL = 12 * 3600
@@ -21,9 +21,6 @@ export const RECHECK_MS = 12 * 3600 * 1000
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
 type Fetch = typeof fetch
-
-const oauthError = (status: number, error: string, description: string, extra: Record<string, unknown> = {}) =>
-  Response.json({ error, error_description: description, ...extra }, { status, headers: { 'cache-control': 'no-store', ...CORS } })
 
 const github = (send: Fetch, path: string, token: string) =>
   send(`https://api.github.com${path}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' } })
@@ -130,13 +127,11 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   }
   if (body.grant_type === 'refresh_token') {
     if (!body.refresh_token) return oauthError(400, 'invalid_request', 'refresh_token is required')
-    const session = await directory(env, team).takeSession(body.refresh_token)
+    // An MCP client's sign-in renews only for that client, and only for the MCP server (spec 10): asked otherwise, it isn't spent.
+    if (body.client_id !== undefined && audience !== undefined && audience !== mcpAudience(team)) return oauthError(400, 'invalid_target', `an MCP client's sign-in is for ${mcpAudience(team)} only`)
+    const session = await directory(env, team).takeSession(body.refresh_token, body.client_id)
+    if (session === 'other_client') return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
     if (!session) return oauthError(401, 'invalid_grant', 'that sign-in has ended: sign in again')
-    // An MCP client's sign-in is that client's, and only for the MCP server (spec 10).
-    if (session.client !== undefined) {
-      if (body.client_id !== session.client) return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
-      if (audience !== undefined && audience !== mcpAudience(team)) return oauthError(400, 'invalid_target', `an MCP client's sign-in is for ${mcpAudience(team)} only`)
-    }
     const next = await renewed(env, team, session, send)
     return next instanceof Response ? next : issue(env, team, next, session.client !== undefined ? mcpAudience(team) : audience)
   }

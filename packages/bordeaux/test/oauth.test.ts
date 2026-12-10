@@ -112,6 +112,11 @@ describe("the MCP server's OAuth sign-in (spec 10)", () => {
     expect((await rpc(again.body.access_token, 'tools/list', {}, { origin: 'https://claude.ai' })).status).toBe(200)
     expect((await rpc(again.body.access_token, 'tools/list', {}, { origin: 'https://evil.test' })).status).toBe(403)
     expect((await rpc(await tokenFor(611, 'dev611', MCP), 'tools/list', {}, { origin: 'https://claude.ai' })).status).toBe(403)
+    const preflight = await SELF.fetch(MCP, { method: 'OPTIONS', headers: { origin: 'https://claude.ai', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization, content-type' } })
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-headers')).toContain('authorization')
+    const fromPage = await SELF.fetch(MCP, { method: 'POST', headers: { origin: 'https://claude.ai', authorization: `Bearer ${again.body.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })
+    expect(fromPage.headers.get('access-control-allow-origin')).toBe('https://claude.ai')
   })
 
   it("renews only for its own client, and only for the MCP server", async () => {
@@ -125,9 +130,12 @@ describe("the MCP server's OAuth sign-in (spec 10)", () => {
     // Rotated: the old refresh token is spent.
     expect((await refresh({ refresh_token: first.body.refresh_token, client_id: client.client_id })).body.error).toBe('invalid_grant')
 
-    expect((await refresh({ refresh_token: renewed.body.refresh_token, client_id: client.client_id, resource: BASE })).body.error).toBe('invalid_target')
     const other = await signIn(client.client_id, CLAUDE, '613')
     expect((await refresh({ refresh_token: other.body.refresh_token, client_id: 'bxc_' + '0'.repeat(32) })).body.error).toBe('invalid_grant')
+    expect((await refresh({ refresh_token: other.body.refresh_token })).body.error).toBe('invalid_grant')
+    expect((await refresh({ refresh_token: other.body.refresh_token, client_id: client.client_id, resource: BASE })).body.error).toBe('invalid_target')
+    // None of those spent it: its own client still renews with it.
+    expect((await refresh({ refresh_token: other.body.refresh_token, client_id: client.client_id })).status).toBe(200)
   })
 
   it('takes a client by its metadata document, with a loopback redirect on any port', async () => {
@@ -152,17 +160,32 @@ describe("the MCP server's OAuth sign-in (spec 10)", () => {
     expect(elsewhere.status).toBe(400)
     expect(elsewhere.headers.get('location')).toBeNull()
 
+    // A client that registered itself gets a page for a bad request, so the board never forwards a stranger's link.
     const plain = await SELF.fetch(authorizeUrl({ client_id: client.client_id, redirect_uri: CLAUDE, code_challenge: 'short', code_challenge_method: 'plain' }), { redirect: 'manual' })
-    expect(new URL(plain.headers.get('location')!).searchParams.get('error')).toBe('invalid_request')
+    expect(plain.status).toBe(400)
+    expect(plain.headers.get('location')).toBeNull()
+    expect(await plain.text()).toContain('invalid_request')
 
-    const target = await SELF.fetch(authorizeUrl({ client_id: client.client_id, redirect_uri: CLAUDE, code_challenge: (await pkce()).challenge, resource: BASE }), { redirect: 'manual' })
+    // A client named by its metadata document is told, at its own redirect.
+    const known = { client_id: 'https://client.test/client.json', redirect_uri: 'http://localhost:4000/callback' }
+    const target = await SELF.fetch(authorizeUrl({ ...known, code_challenge: (await pkce()).challenge, resource: BASE }), { redirect: 'manual' })
     expect(new URL(target.headers.get('location')!).searchParams.get('error')).toBe('invalid_target')
+    const unplain = await SELF.fetch(authorizeUrl({ ...known, code_challenge: 'short', code_challenge_method: 'plain' }), { redirect: 'manual' })
+    expect(new URL(unplain.headers.get('location')!).searchParams.get('error')).toBe('invalid_request')
 
     expect((await register(['http://evil.test/cb'])).status).toBe(400)
     expect((await register(['javascript:alert(1)'])).status).toBe(400)
   })
 
   it('takes the consent only from its own page, in the browser it was shown in, once', async () => {
+    // A token request naming the consent as a code doesn't spend it.
+    {
+      const { body: client } = await register()
+      const shown = await consentPage(authorizeUrl({ client_id: client.client_id, redirect_uri: CLAUDE, code_challenge: (await pkce()).challenge }))
+      expect((await token({ grant_type: 'authorization_code', code: shown.request, code_verifier: 'x'.repeat(43), client_id: client.client_id, redirect_uri: CLAUDE })).body.error).toBe('invalid_grant')
+      expect((await answer(shown.cookie, shown.request, 'allow')).status).toBe(302)
+    }
+
     const { body: client } = await register()
     const url = authorizeUrl({ client_id: client.client_id, redirect_uri: CLAUDE, code_challenge: (await pkce()).challenge })
 
