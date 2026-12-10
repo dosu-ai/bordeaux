@@ -226,7 +226,7 @@ client ──GET /mcp (no token)────────────────
 client ──GET metadata, register or name its CIMD──▶
 browser ──GET /auth/authorize?client_id&redirect_uri&code_challenge&resource&state──▶
         bordeaux shows who asks: the client's name and its redirect host, and the board.
-        The person continues to GitHub's web flow (the inspector's callback, state marks it MCP).
+        The person continues to GitHub's web flow (the inspector's callback; the state names the flow).
         GitHub ──callback──▶ bordeaux checks org membership as the broker does (`member`)
 browser ◀── 302 redirect_uri?code&state&iss
 client ──POST /auth/token (code, code_verifier, resource)──▶ access token + refresh token
@@ -282,11 +282,13 @@ own.
   limits ([09](09-hosted.md)) count tool calls as the board requests they become.
 - **Origin.** A request with an `Origin` header must name an allowed origin, per the transport
   spec's DNS-rebinding rule. A browser-based client sends its own, so the list is the
-  clients' redirect origins, not only the board's. **As built:** the team's own origin, none, or,
-  for a token an OAuth client got, the origin of the HTTPS redirect it signed in with, which the
-  token carries as `client_origin`; any other is 403, after the token is checked. `/mcp` answers a
-  CORS preflight from any origin (it grants nothing without a token) and lets the allowed origin
-  read the answer.
+  clients' redirect origins, not only the board's. **As built: Δ** `/mcp` takes any `Origin`,
+  and answers with the same CORS as `/auth/token` (`Access-Control-Allow-Origin: *`, exposing
+  `WWW-Authenticate`). The transport spec's rule guards a server that trusts where a request
+  comes from: a local server, or one a cookie signs in to. This one trusts only the bearer token,
+  which no browser attaches on its own, so a rebound or cross-site page gets a 401 without one,
+  and an origin list would refuse nothing a token doesn't. Part 2 first kept each client's
+  redirect origin in its token; that rule is gone.
 
 ## What changes elsewhere
 

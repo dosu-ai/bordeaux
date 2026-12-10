@@ -180,12 +180,14 @@ describe('the MCP server (spec 10)', () => {
     expect(missing.value.error).toMatchObject({ code: 'no_board' })
   })
 
-  it('answers ping and notifications, and refuses other origins and methods', async () => {
+  it('answers ping and notifications from any page, and refuses other methods', async () => {
     const token = await mcpToken(910, 'ken')
     expect((await rpc(token, 'ping')).body).toEqual({ jsonrpc: '2.0', id: 1, result: {} })
     const note = await SELF.fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })
     expect(note.status).toBe(202)
-    expect((await rpc(token, 'tools/list', {}, { origin: 'https://evil.test' })).status).toBe(403)
+    // The token is the only credential: a page elsewhere calls with it, and gets nothing without it.
+    expect((await rpc(token, 'tools/list', {}, { origin: 'https://elsewhere.test' })).status).toBe(200)
+    expect((await SELF.fetch(MCP, { method: 'POST', headers: { origin: 'https://elsewhere.test', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status).toBe(401)
     expect((await SELF.fetch(MCP, { headers: { authorization: `Bearer ${token}` } })).status).toBe(405)
     expect((await rpc(token, 'resources/list')).body.error).toMatchObject({ code: -32601 })
     const answered = await SELF.fetch(MCP, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, result: {} }) })
