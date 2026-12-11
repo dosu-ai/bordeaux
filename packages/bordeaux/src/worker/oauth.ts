@@ -75,7 +75,9 @@ export const resourceMetadataUrl = (team: Team) => `${team.url}${RESOURCE_METADA
 
 type Client = { id: string; name: string; redirects: string[]; verified: boolean }
 
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
+export const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
+/** Whether a URL's host is an address, or this machine, rather than a host name. */
+export const namesAddress = (hostname: string) => LOOPBACK.has(hostname) || /^[\d.]+$/.test(hostname) || hostname.startsWith('[')
 /** Schemes a redirect may never use: a page of its own, or no page at all. */
 const NEVER = new Set(['javascript:', 'data:', 'file:', 'vbscript:', 'blob:', 'about:'])
 
@@ -111,7 +113,7 @@ async function documentClient(id: string): Promise<Client | string> {
   if (kept) documents.delete(id)
   const url = URL.parse(id)
   if (!url || url.protocol !== 'https:' || url.pathname === '/' || url.hash || url.username || url.password) return 'a client_id URL is HTTPS, with a path'
-  if (LOOPBACK.has(url.hostname) || /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith('[')) return "a client_id URL names a host, not an address"
+  if (namesAddress(url.hostname)) return "a client_id URL names a host, not an address"
   let response: Response
   try {
     response = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(5000) })

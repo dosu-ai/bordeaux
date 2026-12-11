@@ -11,6 +11,9 @@ import { createTrust } from './trust.ts'
 import { Lru } from './lru.ts'
 import { boardUrl, type Team } from './team.ts'
 
+/** Which code is calling a board's DO: it reloads when this is newer than its own. */
+export const callerVersion = (env: BordeauxEnv) => (env.CF_VERSION_METADATA ? { id: env.CF_VERSION_METADATA.id, timestamp: env.CF_VERSION_METADATA.timestamp } : undefined)
+
 /** The upstream version bordeaux speaks the protocol of (spec 00). */
 export const UPSTREAM_VERSION = '0.76.0'
 
@@ -40,7 +43,7 @@ export function durable(env: BordeauxEnv, current: () => Team, name: string | nu
   const board = retried(() => env.BOARD.get(env.BOARD.idFromName(boardKey(team.id, name))))
   const stub = () => board
   // Which code is calling: the board's DO reloads when this is newer than its own.
-  const version = env.CF_VERSION_METADATA ? { id: env.CF_VERSION_METADATA.id, timestamp: env.CF_VERSION_METADATA.timestamp } : undefined
+  const version = callerVersion(env)
 
   const discovery = async (): Promise<Discovery> => ({
     version: UPSTREAM_VERSION,
