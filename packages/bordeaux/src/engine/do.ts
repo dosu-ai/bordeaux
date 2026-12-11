@@ -493,7 +493,6 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
             // and the rest come back once their hold lapses. Each POST is decided as things are when
             // it starts: an unsubscribe or a revoked grant mid-run stops the rest.
             for (const [at, item] of items.entries()) {
-              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
               const access = await this.readerNow(subscription.principal, subscription.handle)
               // Looked up after the await: an unsubscribe that landed meanwhile stops it.
               if (!subscriptions.find(subscription.id, Date.now())) return
@@ -501,6 +500,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
                 subscriptions.remove(subscription.id)
                 return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
               }
+              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
               if (!(await this.deliverOne(item, access, { team: team.id, board: name }))) return
             }
           }),
