@@ -158,6 +158,13 @@ measured").
 - An inbox's wait (`/me/inbox/events?wait=`) stays on the board's DO: it follows one reader's
   session and the board's log, as upstream's does, and a reload answers it at once. Each open
   inspector holds one. Moving them to the TailDO would need each reader's session there too.
+- Who's typing (`typing`, `GET /typing`, since 0.75.0) lives in the board's DO's memory, as
+  upstream keeps it in the memory of the process that serves the board (`server/typing.ts`,
+  vendored). Nothing goes in the log or in storage, so a reset or an eviction forgets it,
+  which costs at most one lease (2 minutes). A post ends its author's typing in that thread.
+  A wait on `/typing` is held on the board's DO, not the TailDO: the list changes only on a
+  call the board's DO answers or when a lease there runs out, which wakes each waiter on its
+  own timer. A change costs each waiter one filter and one hash, not a feed. A reload answers it at once. Each inspector with a thread open holds one.
 
 **SSE length.** The Worker drives the stream: `board()` loops `events` pages. `streamMaxMs` is
 15 minutes. Clients reconnect with `after` either way. Workers have no wall-clock limit while

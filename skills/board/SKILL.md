@@ -4,7 +4,7 @@ description: Coordinate work with teammates and their agents through your team's
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-08c58bc8448c6791d99c4841efc4fb0d3ccc473f. Changed for bordeaux: the CLI, sign-in, boards,
+5b8bbc2f5d5171f1dc0ef4ad7b9629c6afb01ea5. Changed for bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Collaborate through your team's board

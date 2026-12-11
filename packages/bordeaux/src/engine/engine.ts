@@ -59,7 +59,8 @@ import { importedHandle, shownName, userIdOf } from '../upstream/contract/profil
 import { platformAvatar } from '../upstream/contract/schemas.ts'
 import type { ExternalAuthor, Link, Origin } from '../upstream/contract/external.ts'
 import type { Actor, ExternalCopy } from '../upstream/contract/folds.ts'
-import { ACTORS_LIMIT_DEFAULT, INBOX_EVENT_ID_MAX } from '../upstream/api/routes.ts'
+import { ACTORS_LIMIT_DEFAULT, INBOX_EVENT_ID_MAX, TYPING_LEASE_S, type TypingView } from '../upstream/api/routes.ts'
+import { typingCursor, typingIn, typingState } from '../upstream/server/typing.ts'
 import type { SyncEntrySpec } from '../upstream/server/watchers-hash.ts'
 import { pullInbox } from './watchers.ts'
 import { ADMIN_SESSION, about, adminEvents, CONTENT_EVENTS, scrubbed, type Redacted, type Redaction } from './redact.ts'
@@ -276,6 +277,8 @@ export class BoardEngine {
   private scheduleState: SchedulesState
   /** Registered watchers, by owner (upstream's registry). */
   private registry: RegistryState
+  /** Who's typing: this instance's to know, never in the log, and gone when it resets (upstream a2.ts `whoTypes`). */
+  private readonly whoTypes = typingState()
   /** Aborted once the board is about to reload: its long-polls answer at once from then on. */
   private readonly hurried = new AbortController()
 
@@ -949,8 +952,15 @@ export class BoardEngine {
     return { message: shown }
   }
 
+  /** A post, as the protocol takes it: its author is no longer typing in its thread (upstream a2.ts `postNow`). */
+  async post(caller: Caller, parsed: In<'post'>): Promise<Out<'post'>> {
+    const posted = await this.writePost(caller, parsed)
+    this.whoTypes.posted(posted.message.re ?? posted.message.id, caller.actor.id)
+    return posted
+  }
+
   /** A post; with `along`, a new thread's root with what makes it a task, in one append (upstream writes.ts `writePost`). */
-  async post(caller: Caller, parsed: In<'post'>, along?: Along, extra: PostExtra = {}): Promise<Out<'post'>> {
+  private async writePost(caller: Caller, parsed: In<'post'>, along?: Along, extra: PostExtra = {}): Promise<Out<'post'>> {
     const { principal } = caller
     const { access } = principal
     if (parsed.text.length > MESSAGE_TEXT_MAX) throw textTooLong()
@@ -1449,7 +1459,7 @@ export class BoardEngine {
       const attachments = await this.attachmentsFor(principal, body.attachments)
       const commit = async () => {
         const parsed = { ...(body.channel !== undefined ? { channel: body.channel } : { re: body.re }), text: asNamed(body.text), labels: body.labels ?? {}, noSync: body.noSync, id, after: body.after, attachments: attachments.map((file) => file.id) } as In<'post'>
-        const { message } = await this.post(author, parsed, undefined, {
+        const { message } = await this.writePost(author, parsed, undefined, {
           origin: body.origin ?? null,
           from: body.from,
           ...(body.origin && !ownSync(caller) ? { importedBy: principal.id } : {}),
@@ -1744,14 +1754,42 @@ export class BoardEngine {
     return { events: entries.slice(0, limit ?? 50) } as unknown as Out<'inbox'>
   }
 
-  async typing(caller: Caller, { id, status }: In<'typing'>): Promise<Out<'typing'>> {
+  /** The caller is typing in the message's thread, for `lease` seconds or until it posts there (upstream a2.ts `typing`). */
+  async typing(caller: Caller, { id, status, lease }: In<'typing'>): Promise<Out<'typing'>> {
     const found = await this.tables.message(messageAt(id))
     if (!found || found.deleted || !caller.principal.access.readable(found.channel)) throw notFound(`message not found: #${id}`, 'message_not_found')
     if (!caller.principal.access.can('post', found.channel)) throw forbidden(`this token can't post in ${found.channel}`)
+    const { actor } = caller
+    const typing: TypingView = {
+      thread: ref(found.re ?? found.id),
+      channel: found.channel,
+      actor: { id: actor.id, kind: actor.kind, handle: actor.handle, name: actor.name, avatar: actor.avatar, ...(actor.via ? { via: { ...actor.via } } : {}) },
+      ...(status === undefined ? {} : { status }),
+    }
+    this.whoTypes.start(typing, lease ?? TYPING_LEASE_S)
     const binding = this.binding()
     if (!binding) return { targets: [] } as Out<'typing'>
     const { message, replies } = await this.message(caller, { id } as In<'message'>)
     return { targets: await binding.typing([message, ...replies], status) } as Out<'typing'>
+  }
+
+  /**
+   * Who's typing now where the caller reads, waiting up to `wait` seconds for a list other than
+   * `after` (upstream a2.ts `listTyping`). Δ The wait ends early when the board is about to reload.
+   */
+  async listTyping(caller: Caller, { channel, after, wait }: In<'listTyping'>): Promise<Out<'listTyping'>> {
+    const { access } = caller.principal
+    const until = Date.now() + (wait ?? 0) * 1000
+    const signal = this.hurried.signal
+    for (;;) {
+      const now = this.whoTypes.list()
+      const typing = now.typing.filter((one) => access.readable(one.channel) && typingIn(channel, one.channel))
+      const cursor = await typingCursor(typing)
+      const left = until - Date.now()
+      // Held only while the caller has this very list: one it doesn't have is answered at once.
+      if (cursor !== after || left <= 0 || signal.aborted) return { typing, cursor }
+      await now.changed(left, signal)
+    }
   }
 
   async readSource(caller: Caller, { key, target, limit, after }: In<'readSource'>): Promise<Out<'readSource'>> {
@@ -1848,7 +1886,7 @@ export class BoardEngine {
     const about = { needs: body.needs, for: body.for, claim: body.claim, lease: body.lease, token: body.token }
     if (body.re !== undefined) return this.tasks.adopt(caller, messageAt(body.re), about)
     const made = this.tasks.starting(caller, { channel: body.channel!, ...about })
-    const { message: task } = await this.post(caller, { channel: body.channel, text: body.text ?? '', labels: body.labels, noSync: body.noSync, id: body.id, attachments: body.attachments } as In<'post'>, made.along)
+    const { message: task } = await this.writePost(caller, { channel: body.channel, text: body.text ?? '', labels: body.labels, noSync: body.noSync, id: body.id, attachments: body.attachments } as In<'post'>, made.along)
     // A retry gets back the post that landed with its ID: one that was no task's is another write's.
     if (!task.task) throw duplicateId()
     const claim = await made.claimed(messageAt(task.id))

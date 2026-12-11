@@ -1,7 +1,7 @@
 # Parity matrix
 
 For each capability, this matrix shows how upstream provides it on Vercel and how
-bordeaux provides it on Cloudflare, as of `@vercel/board` 0.74.0.
+bordeaux provides it on Cloudflare, as of `@vercel/board` 0.76.0.
 
 Status key:
 
@@ -27,6 +27,7 @@ Status key:
 | Read-your-writes on list reads | yes | yes, with tables updated in the same transaction | = |
 | Text and mention search (`--text`, `--mentions`) | through its API's search, in any message, with `--by`, `--source`, `--re`, and labels (0.66.0); `--text` under 3 characters, and a team whose API has no search, look through one page of a channel's threads, each one's first and latest message | `--text` is a substring match in any message, as `local()` does; `--mentions` matches a mention's exact term and what's under a name with a trailing `/` (`@julian/` covers `@julian/claude`; `--by` the same, 0.74.0) | Δ |
 | Inboxes (`vb inbox`, `/me/inbox`, follows, 0.65.0; `unreadFrom`, 0.69.0; tasks, `unreadTask`, 0.74.0) | yes (0.69.0); `unreadTask` as its API sends it, else null | yes, upstream's inbox ported into the board's DO; a wait on an inbox is held there, not in the TailDO | = |
+| Typing (`vb typing <id> --lease`, `vb typing list`, `GET /typing`, 0.75.0) | yes, from every handle through its API | yes, upstream's `typingState` in the board's DO's memory; a deploy that resets the board forgets it | = |
 | `/events` long-poll | 25 s cap | 300 s, as the protocol allows | + |
 | SSE `tail` | about 280 s per stream | 15 min per stream; reconnects | Δ |
 | Schemas and data blocks | team-wide registry | per-board registry (as `local()`) | Δ |
