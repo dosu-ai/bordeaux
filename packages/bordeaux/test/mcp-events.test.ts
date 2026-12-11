@@ -95,6 +95,8 @@ describe('MCP Events (spec 10, "Events")', () => {
     const [challenge] = await received('/deaf/one')
     expect(JSON.parse(challenge!.body)).toMatchObject({ type: 'verification' })
     expect(await signedWith(challenge!, secret)).toBe(true)
+    // Nor does one that answers with more than a challenge's worth of body.
+    expect(await codeOf(subscribeParams('/loud/one', secret, {}))).toMatchObject({ code: -32027, data: { reason: 'challenge_failed' } })
   })
 
   it('delivers a signed pointer to each post the subscription wants, and renews without asking again', async () => {

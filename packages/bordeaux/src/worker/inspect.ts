@@ -12,7 +12,7 @@ import { renewed, tokensFor, REFRESH_TTL_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import { startSignIn, type SignedIn } from './signin.ts'
 import type { Team } from './team.ts'
-import { cookie, cookies, devPeople, HEADERS } from './web.ts'
+import { cookie, cookies, devPeople, HEADERS, readUpTo } from './web.ts'
 
 /** The page's credential for its proxy: no secret, a header no other site's page can send without asking first (upstream's). */
 const TOKEN = 'page'
@@ -163,31 +163,6 @@ async function proxy(request: Request, env: BordeauxEnv, board: InspectedBoard, 
   return new Response(answer.body, { status: answer.status, headers: out })
 }
 
-/** A request's body, or null once it's more than `limit` bytes (upstream `readUpTo`). */
-async function readUpTo(request: Request, limit: number): Promise<Uint8Array | null> {
-  if (Number(request.headers.get('content-length') ?? 0) > limit) return null
-  if (request.body === null) return new Uint8Array(0)
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > limit) {
-      await reader.cancel().catch(() => {})
-      return null
-    }
-    chunks.push(value)
-  }
-  const out = new Uint8Array(size)
-  let at = 0
-  for (const chunk of chunks) {
-    out.set(chunk, at)
-    at += chunk.byteLength
-  }
-  return out
-}
 
 /** A write's `Origin` is this server's, as the request reached it. */
 function sameOrigin(request: Request): boolean {

@@ -58,3 +58,29 @@ export const randomHex = (bytes: number) => Array.from(crypto.getRandomValues(ne
 
 /** Whether a dev board signs people in as made-up people: one with no GitHub App to sign in with. */
 export const devPeople = (env: BordeauxEnv) => env.BORDEAUX_DEV === '1' && (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
+
+/** A request's or response's body, or null once it's more than `limit` bytes (upstream `readUpTo`). */
+export async function readUpTo(request: Request | Response, limit: number): Promise<Uint8Array | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > limit) return null
+  if (request.body === null) return new Uint8Array(0)
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => {})
+      return null
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    out.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return out
+}

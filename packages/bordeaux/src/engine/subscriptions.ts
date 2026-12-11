@@ -296,6 +296,11 @@ export class Subscriptions {
     return due
   }
 
+  /** Gives back deliveries held for sending that weren't sent: the next pass may send them. */
+  release(ids: readonly string[]) {
+    if (ids.length > 0) this.sql.exec(`update bx_deliveries set next_at = 0 where id in (${ids.map(() => '?').join(',')})`, ...ids)
+  }
+
   /** When the next delivery is due, or null when none waits. */
   nextDue(): number | null {
     const [row] = this.sql.exec<{ at: number | null }>('select min(next_at) as at from bx_deliveries').toArray()

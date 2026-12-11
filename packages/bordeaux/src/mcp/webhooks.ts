@@ -2,7 +2,7 @@
 // signed with the secret its subscriber chose, carries the subscription's ID, follows no redirect,
 // and gives up after 5 s. What an endpoint answered is never passed on: only its category is.
 import { CODES, EventsError, webhookId, type Category, type Outcome } from '../engine/subscriptions.ts'
-import { randomHex } from '../worker/web.ts'
+import { randomHex, readUpTo } from '../worker/web.ts'
 
 const encoder = new TextEncoder()
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
@@ -70,7 +70,9 @@ export async function verify(url: string, secret: string, subscription: string):
   const answer = await send(url, [secret], subscription, webhookId('verification'), JSON.stringify({ type: 'verification', challenge }))
   const refused = (reason: Category) => new EventsError(CODES.callback, `the callback URL didn't accept deliveries: ${reason}`, { reason })
   if (typeof answer === 'string') throw refused(answer)
-  const text = answer.ok ? (await answer.text()).slice(0, 4096) : (await answer.body?.cancel(), '')
+  const body = answer.ok ? await readUpTo(answer, 4096) : (await answer.body?.cancel(), new Uint8Array(0))
+  if (body === null) throw refused('challenge_failed')
+  const text = new TextDecoder().decode(body)
   if (!answer.ok && !(answer.status >= 300 && answer.status < 400)) throw refused(answer.status >= 500 ? 'http_5xx' : 'http_4xx')
   const echoed = (() => {
     try {

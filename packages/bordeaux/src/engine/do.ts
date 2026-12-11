@@ -473,35 +473,35 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const { team, name } = this.boardRef()
     if (!team) return
     const subscriptions = this.engine.subscriptions
-    const readers = new Map<string, Promise<Access | null>>()
-    const ended = new Set<string>()
-    // A slow endpoint holds this alarm, so a run stops passing after DELIVERY_MS and arms the rest.
+    // A hosted team past its rate sends later, as its wakes do: before anything is held for sending.
+    if (subscriptions.nextDue() === null) return
+    if (await this.throttled(team)) {
+      this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
+      return
+    }
+    // A slow endpoint holds this alarm, so a run stops after DELIVERY_MS and arms the rest.
     const until = Date.now() + DELIVERY_MS
     for (let pass = 0; pass < 4 && Date.now() < until; pass++) {
       const due = subscriptions.due(Date.now(), 25)
       if (due.length === 0) break
-      // A hosted team past its rate sends later, as its wakes do.
-      if (await this.throttled(team)) {
-        this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
-        return
-      }
       await Promise.all(
         Map.groupBy(due, (one) => one.subscription.id)
           .values()
           .map(async (items) => {
             const { subscription } = items[0]!
-            if (ended.has(subscription.id)) return
-            if (!readers.has(subscription.principal)) readers.set(subscription.principal, this.readerNow(subscription.principal, subscription.handle))
-            const access = await readers.get(subscription.principal)!
-            if (!access?.anywhere('read')) {
-              ended.add(subscription.id)
-              subscriptions.remove(subscription.id)
-              await terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
-              return
-            }
             // In order within a subscription, and none after one fails: its endpoint is down or slow,
-            // and the rest come back once their hold lapses.
-            for (const item of items) if (!(await this.deliverOne(item, access, { team: team.id, board: name }))) break
+            // and the rest come back once their hold lapses. Each POST is decided as things are when
+            // it starts: an unsubscribe or a revoked grant mid-run stops the rest.
+            for (const [at, item] of items.entries()) {
+              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
+              if (!subscriptions.find(subscription.id, Date.now())) return
+              const access = await this.readerNow(subscription.principal, subscription.handle)
+              if (!access?.anywhere('read')) {
+                subscriptions.remove(subscription.id)
+                return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
+              }
+              if (!(await this.deliverOne(item, access, { team: team.id, board: name }))) return
+            }
           }),
       )
     }
