@@ -1,5 +1,5 @@
 // Upstream's fake Chat SDK platform (vercel/board packages/board/test/sync-fixtures.ts at commit
-// 08c58bc8448c6791d99c4841efc4fb0d3ccc473f, Apache-2.0), unchanged but for its Slack client helper.
+// 5b8bbc2f5d5171f1dc0ef4ad7b9629c6afb01ea5, Apache-2.0), unchanged but for its Slack client helper.
 import { getEmoji, type Adapter, type Attachment, type AdapterPostableMessage, type ChatInstance, type WebhookOptions } from 'chat'
 import { createMockAdapter, createTestMessage } from '@chat-adapter/tests'
 

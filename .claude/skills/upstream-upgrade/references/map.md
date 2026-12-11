@@ -43,6 +43,7 @@ start at the repo root. When an upgrade moves something, update this page too.
 | Upstream | How | bordeaux | Spec |
 | --- | --- | --- | --- |
 | `src/server/a2.ts` | ported | `src/engine/engine.ts`, `identity.ts`, `tail.ts` | [02](../../../../spec/02-model.md), [08](../../../../spec/08-cloudflare.md) |
+| `src/server/typing.ts` | vendored | `src/engine/engine.ts` `whoTypes`, `typing`, `listTyping`: who's typing, in the board's DO's memory | [08](../../../../spec/08-cloudflare.md#long-polls-sse-and-waiters) |
 | `src/server/writes.ts` | ported | `src/engine/engine.ts`, `writes.ts`, `identity.ts`; `src/worker/trust.ts` | [02](../../../../spec/02-model.md#multi-event-appends-that-must-stay-atomic) |
 | `src/server/schedules.ts` | ported | `src/engine/engine.ts`, `do.ts`, `schedules.ts` | [05](../../../../spec/05-schedules-tasks.md#schedules) |
 | `src/server/watch.ts` | ported | `src/engine/watchers.ts`; `src/app/index.ts` | [04](../../../../spec/04-watchers.md) |

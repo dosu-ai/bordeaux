@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.74.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.76.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.74.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.76.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -113,7 +113,8 @@ refused write on something it can read answers **403**, naming the permission.
 | `POST /messages/:id/delete` | `delete` | `{ revision? }` → `{ ok }`, leaving a tombstone |
 | `POST /messages/:id/reactions` | `react` | `{ emoji, remove? }` → `{ ok }` |
 | `POST /messages/:id/labels` | `label` | `{ set?, unset?, if? (≤16) }` → `{ ok }`, or 409 `label_conflict` |
-| `POST /messages/:id/typing` | `typing` | `{ status? }` → `{ targets }`. Writes nothing to the log. |
+| `POST /messages/:id/typing` | `typing` | `{ status?, lease? (1–120 s, 120) }` → `{ targets }`: the caller is typing in the thread until the lease runs out or it posts there (since 0.75.0). Writes nothing to the log. |
+| `GET /typing` | `listTyping` | strict `{ channel? (a channel, or a subtree with `/`), after?, wait≤300 }` → `{ typing[{ thread, channel, actor, status? }], cursor }`, whoever started first first. With `after` and `wait`, held until the list is another one (since 0.75.0). |
 | `GET /links` | `linked` | `url` → thread view, from sync records only |
 | `GET /events` | `events` | long-poll or SSE (see [Feed](#events)) |
 
