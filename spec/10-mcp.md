@@ -357,6 +357,12 @@ a `chn_` ID is refused; a thread is named by its root's message ID (`thread_id`)
 `get_board_thread` takes. `board_id` is the board's name, `default` for the team's board, whose
 `board_name` is null. `team_id` is optional, as `teamId` is on the tools.
 
+**Follow-up: every board.** Vercel's subscription with no `board` covers every board in the
+team. Ours covers the team's board. Matching it means keeping the subscription on each board's DO
+(subscribe, renew, and unsubscribe fan out to every board, and a new board takes the team's
+existing subscriptions) and a cursor that holds one log position per board, since each board has
+its own log. A post costs no more either way.
+
 **Not built:** dropping a subscription after sustained failure (a day's TTL bounds it), a rate
 limit on challenges per destination host, `deliveryStatus.throttled`, the `gap` envelope (a
 delivery is never skipped, only given up after its tries), and `ed25519` server signatures.
