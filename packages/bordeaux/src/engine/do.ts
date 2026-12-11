@@ -494,14 +494,16 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
             // it starts: an unsubscribe or a revoked grant mid-run stops the rest.
             for (const [at, item] of items.entries()) {
               const access = await this.readerNow(subscription.principal, subscription.handle)
-              // Looked up after the await: an unsubscribe that landed meanwhile stops it.
-              if (!subscriptions.find(subscription.id, Date.now())) return
+              // Looked up after the await: an unsubscribe that landed meanwhile stops it, and a
+              // renewal's new secret signs it.
+              const live = subscriptions.find(subscription.id, Date.now())
+              if (!live) return
               if (!access?.anywhere('read')) {
                 subscriptions.remove(subscription.id)
                 return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
               }
               if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
-              if (!(await this.deliverOne(item, access, { team: team.id, board: name }))) return
+              if (!(await this.deliverOne({ ...item, subscription: live }, access, { team: team.id, board: name }))) return
             }
           }),
       )
