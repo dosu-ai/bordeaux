@@ -44,11 +44,13 @@ export type Timer =
   | { name: string; dueAt: number; kind: 'lease.due'; payload: { id: number; epoch: number; at: number }; attempt: number }
   | { name: string; dueAt: number; kind: 'wake'; payload: { owner: string }; attempt: number }
   | { name: string; dueAt: number; kind: 'run'; payload: Record<string, never>; attempt: number }
+  | { name: string; dueAt: number; kind: 'deliver'; payload: Record<string, never>; attempt: number }
 
 /** A schedule's text as its creator sees it where it can't read (upstream a2.ts `blindSchedule`). */
 const blindSchedule = (schedule: ScheduleView, access: Access, ownActor: string): ScheduleView =>
   access.readable(schedule.channel) ? schedule : { ...schedule, text: blindText(schedule.text, ownActor) }
 import { createViewTables, Views } from './views.ts'
+import { CODES, EventsError, REPLAY_MAX, SUBSCRIPTIONS_MAX, Subscriptions, type SubscribeInput } from './subscriptions.ts'
 import { seenFor, type Along, type AlongEach, type WriteContext } from './writes.ts'
 import { createTasks, LEASE_MIN_S, taskLimits } from './tasks.ts'
 import type { BoardBinding } from '@vercel/board'
@@ -277,6 +279,8 @@ export class BoardEngine {
   private scheduleState: SchedulesState
   /** Registered watchers, by owner (upstream's registry). */
   private registry: RegistryState
+  /** MCP Events' webhook subscriptions, and the deliveries waiting to go (spec 10, "Events"). */
+  readonly subscriptions: Subscriptions
   /** Who's typing: this instance's to know, never in the log, and gone when it resets (upstream a2.ts `whoTypes`). */
   private readonly whoTypes = typingState()
   /** Aborted once the board is about to reload: its long-polls answer at once from then on. */
@@ -317,6 +321,7 @@ export class BoardEngine {
     this.schemaState = this.loadState('schemas', emptySchemas)
     this.scheduleState = this.loadState('schedules', emptySchedules)
     this.registry = this.loadState('registry', () => ({ byOwner: {} }) as RegistryState)
+    this.subscriptions = new Subscriptions(storage.sql)
     storage.sql.exec('create table if not exists bx_queues (owner text primary key, data text not null)')
     // Every platform event an inbox has taken, by its derived ID: a platform's resend after the
     // first was handled lands once (upstream keeps its inbox sessions for this, forever).
@@ -433,7 +438,73 @@ export class BoardEngine {
     // A match that fails is the board's to note, never the write's: the write has landed.
     if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
     else if (rows.length > 0) this.storage.sql.exec("update bx_state set data = ? where key = 'watch-position'", String(rows.at(-1)!.index))
+    // MCP Events' subscriptions, likewise: a post each wants is queued before the write answers.
+    try {
+      if (this.subscriptions.follow((gte, lte) => this.log.history({ gte, lte }), () => this.log.head(), Date.now()) > 0) this.armDeliveries()
+    } catch (error) {
+      this.noteFailure('(mcp events)', 'all', 1, error)
+    }
     return rows
+  }
+
+  /** Arms the alarm for the next delivery MCP Events' subscriptions have waiting. */
+  armDeliveries() {
+    const next = this.subscriptions.nextDue()
+    if (next !== null) this.arm(`deliver-${next}`, next, { kind: 'deliver', payload: {} })
+  }
+
+  /** The root of the thread `value` names, by any message ID in it or its thread key: null for none. */
+  async threadRoot(value: string): Promise<Message | null> {
+    const id = indexOf(value)
+    const found = id !== null ? await this.tables.message(id) : await this.tables.byEventId(value)
+    if (!found || found.re === null) return found
+    return this.tables.message(found.re)
+  }
+
+  /**
+   * Keeps an MCP Events subscription, or renews a live one (spec 10, "Events"). A new one is sent
+   * the posts it wants since `cursor`, at most the last REPLAY_MAX and none older than `maxAgeMs`,
+   * and says `truncated` when it starts later than that. A renewal's cursor changes nothing.
+   */
+  subscribe(input: SubscribeInput, root: number | undefined, refreshBefore: number, now: number) {
+    // The MCP server checked the cursor is the log's.
+    const from = input.cursor === null ? null : indexOf(input.cursor)
+    return this.exclusive(async () => {
+      const renewed = this.subscriptions.find(input.id, now)
+      if (!renewed && this.subscriptions.heldBy(input.principal, now) >= SUBSCRIPTIONS_MAX)
+        throw new EventsError(CODES.exhausted, `a person keeps at most ${SUBSCRIPTIONS_MAX} subscriptions on a board`, { limit: 'subscriptions', max: SUBSCRIPTIONS_MAX })
+      const head = this.log.head()
+      this.subscriptions.begin(head, now)
+      this.subscriptions.keep(input, root, refreshBefore, now)
+      let truncated = false
+      if (!renewed && from !== null) {
+        let start = Math.min(from, head)
+        truncated = from > head
+        if (head - start > REPLAY_MAX) {
+          start = head - REPLAY_MAX
+          truncated = true
+        }
+        const floor = input.maxAgeMs === undefined ? 0 : now - input.maxAgeMs
+        for (let at = start; at < head; ) {
+          const page = this.log.history({ gte: at + 1, lte: Math.min(head, at + 200) })
+          if (page.length === 0) break
+          const recent = page.filter((event) => new Date(event.createdAt).getTime() >= floor)
+          // Only a post left out makes it truncated: the log's other events were never deliveries.
+          if (page.some((event) => event.type === 'message.posted' && new Date(event.createdAt).getTime() < floor)) truncated = true
+          this.subscriptions.queue(recent, now, input.id)
+          at = page.at(-1)!.index
+        }
+        this.armDeliveries()
+      }
+      return {
+        resultType: 'complete',
+        id: input.id,
+        refreshBefore: new Date(refreshBefore).toISOString(),
+        cursor: this.subscriptions.watermark(input.id),
+        truncated,
+        ...(renewed ? { deliveryStatus: renewed.status } : {}),
+      }
+    })
   }
 
   /** A registrant's queue, as `bx_queues` keeps it. */
@@ -2034,6 +2105,8 @@ export class BoardEngine {
       this.storage.transactionSync(() => {
         for (const event of events) this.log.restore(event)
         for (const key of ['access', 'schemas', 'schedules', 'registry', 'watch-position']) this.storage.sql.exec('delete from bx_state where key = ?', key)
+        // Subscriptions hear of posts from here on, not of what was imported.
+        this.subscriptions.moveTo(this.log.head())
       })
       this.views = new Views(this.storage)
       this.access = startingAccess()

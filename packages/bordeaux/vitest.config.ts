@@ -1,6 +1,7 @@
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
 import { defineConfig } from 'vitest/config'
 import { issuerAnswer } from './test/issuer.ts'
+import { hooksAnswer } from './test/hooks.ts'
 
 export default defineConfig({
   plugins: [
@@ -11,7 +12,10 @@ export default defineConfig({
       miniflare: {
         // An MCP client's metadata document (spec 10) at client.test, and Claude's, and a Claude
         // organization's issuer for auto-connect (test/issuer.ts).
-        outboundService: (request: Request) => {
+        // An MCP client's webhook receiver at hooks.test (test/hooks.ts).
+        outboundService: async (request: Request) => {
+          const hooked = await hooksAnswer(request)
+          if (hooked) return hooked
           const url = new URL(request.url)
           const issued = issuerAnswer(url)
           if (issued) return issued

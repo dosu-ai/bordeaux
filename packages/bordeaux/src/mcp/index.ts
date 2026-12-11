@@ -16,6 +16,8 @@ import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
 import { preflight, resourceMetadataUrl } from '../worker/oauth.ts'
 import { CORS } from '../worker/web.ts'
 import { known, run, ToolError, TOOLS, writes } from './tools.ts'
+import { EVENT_TYPES, EVENTS_EXTENSION, subscribe, unsubscribe } from './events.ts'
+import { CODES, EventsError } from '../engine/subscriptions.ts'
 import pkg from '../../package.json' with { type: 'json' }
 
 export const MCP = '/mcp'
@@ -35,7 +37,8 @@ type Message = { jsonrpc?: string; id?: string | number | null; method?: string;
 
 const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 const answer = (id: Message['id'], result: unknown) => Response.json({ jsonrpc: '2.0', id: id ?? null, result }, { headers: HEADERS })
-const failed = (id: Message['id'], code: number, message: string, status = 200) => Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, { status, headers: HEADERS })
+const failed = (id: Message['id'], code: number, message: string, status = 200, data?: Record<string, unknown>) =>
+  Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message, ...(data ? { data } : {}) } }, { status, headers: HEADERS })
 
 /** 401 with the challenge MCP asks for. */
 function unauthorized(team: Team, description: string): Response {
@@ -107,7 +110,8 @@ async function serve(request: Request, env: BordeauxEnv, team: Team): Promise<Re
       const asked = String(message.params?.protocolVersion ?? '')
       return answer(message.id, {
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
-        capabilities: { tools: { listChanged: false } },
+        // MCP Events (spec 10, "Events"): declared as 2026-07-28 declares an extension, which clients read here too.
+        capabilities: { tools: { listChanged: false }, extensions: { [EVENTS_EXTENSION]: {} } },
         serverInfo: { name: 'bordeaux', title: 'bordeaux board', version: pkg.version },
         instructions: INSTRUCTIONS,
       })
@@ -126,6 +130,20 @@ async function serve(request: Request, env: BordeauxEnv, team: Team): Promise<Re
         return failed(message.id, -32603, 'the board could not answer this call: try again')
       }
     }
+    case 'events/list':
+      return answer(message.id, { resultType: 'complete', events: EVENT_TYPES })
+    case 'events/subscribe':
+    case 'events/unsubscribe':
+      try {
+        return answer(message.id, await (message.method === 'events/subscribe' ? subscribe : unsubscribe)(env, team, person, message.params ?? {}))
+      } catch (error) {
+        if (error instanceof EventsError) return failed(message.id, error.code, error.message, 200, error.data)
+        console.error('[bordeaux] mcp events:', error)
+        return failed(message.id, -32603, 'the board could not answer this call: try again')
+      }
+    case 'events/poll':
+    case 'events/stream':
+      return failed(message.id, CODES.unsupported, 'board events are delivered by webhook only: use events/subscribe', 200, { feature: 'deliveryMode', value: message.method.slice('events/'.length) })
     default:
       return failed(message.id, -32601, `no method ${message.method}`)
   }

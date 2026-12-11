@@ -17,6 +17,9 @@ import { DESTROYED } from '../worker/directory.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import type { Collected, DeadLetter, Failure, Health } from './engine.ts'
 import type { Redaction } from './redact.ts'
+import { CODES, EventsError, POSTED, SUBSCRIPTIONS_MAX, type Due, type EventsAnswer, type EventsFailure, type SubscribeInput } from './subscriptions.ts'
+import { deliver, terminate, verify } from '../mcp/webhooks.ts'
+import type { Access } from '@vercel/board/access'
 import type { Author } from '../upstream/contract/schemas.ts'
 
 /** What a run that's still going when the runner moves on resolves to. */
@@ -53,6 +56,19 @@ const REPORT_MS = 60_000
 const sizeOf = (method: string, input: unknown) => (method === 'upload' ? (input as { data: Uint8Array }).data.byteLength : method === 'uploadStart' ? (input as { size: number }).size : 0)
 
 const isKept = (method: string): method is Kept => (KEPT as readonly string[]).includes(method)
+
+/** How long one alarm sends MCP Events deliveries before it leaves the rest to the next. */
+const DELIVERY_MS = 15_000
+/** A subscription's lifetime: what its client asks, from 2 minutes to a day; a day when it asks for none or for no end. */
+const TTL_MIN = 2 * 60_000
+const TTL_MAX = 24 * 3_600_000
+const grant = (ttlMs: number | null | undefined, now: number) => now + Math.min(TTL_MAX, Math.max(TTL_MIN, ttlMs ?? TTL_MAX))
+
+function eventsFailure(error: unknown): EventsFailure {
+  if (error instanceof EventsError) return { code: error.code, message: error.message, ...(error.data ? { data: error.data } : {}) }
+  console.error('[bordeaux] mcp events:', error)
+  return { code: -32603, message: 'internal error' }
+}
 
 export function toWireError(error: unknown): WireError {
   if (error instanceof HttpError) return { status: error.status, code: error.code, message: error.message, ...(error.hint !== undefined ? { hint: error.hint } : {}) }
@@ -187,6 +203,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
 
   private async alarmed() {
     await this.engine.ready
+    let delivered = false
     for (const timer of this.engine.takeDue(Date.now())) {
       try {
         // A task's lease running out sends nothing; what would wait until the team is back.
@@ -197,6 +214,11 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
         if (timer.kind === 'lease.due') await this.engine.leaseDue(timer.payload, timer.name)
         else if (timer.kind === 'wake') await this.wake(timer)
         else if (timer.kind === 'run') await this.runOwn()
+        else if (timer.kind === 'deliver') {
+          // One pass sends all that's due, however many timers came due with it.
+          if (!delivered) await this.deliverEvents()
+          delivered = true
+        }
         else await this.send(timer)
       } catch (error) {
         console.error(`[bordeaux] ${timer.name} failed:`, (error as Error).message)
@@ -212,10 +234,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
    * `receive`, one item per lane at a time. One that throws is tried again later.
    */
   private async runOwn() {
-    const { team, name } = this.boardRef()
-    if (!team) return
-    boardOf(this.env, team, name)
-    const binding = bindingOf(team.id, name)
+    const binding = this.binding()
     if (!binding) return
     const until = Date.now() + 10 * 60_000
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
@@ -375,10 +394,141 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const target = this.engine.wakeTarget(timer.payload.owner)
     if (!target) return
     // A hosted team's wakes past its limit wait: one wake covers every match until it goes.
-    const { team } = this.boardRef()
-    if (team?.limits && this.env.WAKE_LIMITER && !(await this.env.WAKE_LIMITER.limit({ key: team.id })).success) return this.engine.later(timer, Date.now() + 10_000)
+    if (await this.throttled(this.boardRef().team)) return this.engine.later(timer, Date.now() + 10_000)
     const response = await fetch(new URL('wake', target.url.endsWith('/') ? target.url : `${target.url}/`), { method: 'POST', headers: { 'x-board-watchers': target.hash } })
     if (!response.ok && response.status !== 202) throw new Error(`${target.url} answered ${response.status} to a wake`)
+  }
+
+  /** board() for this board, built in this isolate from the deployment's config: null with no team or binding. */
+  private binding() {
+    const { team, name } = this.boardRef()
+    if (!team) return null
+    boardOf(this.env, team, name)
+    return bindingOf(team.id, name) ?? null
+  }
+
+  /** Whether a hosted team is past its wake rate: its wakes and deliveries wait. */
+  private async throttled(team: Team | null) {
+    return Boolean(team?.limits && this.env.WAKE_LIMITER && !(await this.env.WAKE_LIMITER.limit({ key: team.id })).success)
+  }
+
+  /** What a person who subscribed may read now, as board()'s policy says. */
+  private readerNow(principal: string, handle: string) {
+    const binding = this.binding()
+    if (!binding) throw new Error('the board has no binding to judge access through')
+    return binding.accessNow({ id: principal, kind: 'person', handle })
+  }
+
+  /**
+   * Keeps an MCP Events subscription to this board's posts, or renews it (spec 10, "Events"). The
+   * person must read the channel or thread it names, or somewhere for a subtree. A new endpoint
+   * echoes a challenge first, and each person keeps at most SUBSCRIPTIONS_MAX here.
+   */
+  async eventsSubscribe(input: SubscribeInput, board: string | null, team: Team, version?: CallerVersion): Promise<EventsAnswer> {
+    this.reloader.newer(version)
+    return this.reloader.spell(async () => {
+      try {
+        await this.engine.ready
+        this.named(board, team)
+        const now = Date.now()
+        const access = await this.readerNow(input.principal, input.handle)
+        if (!access?.anywhere('read')) throw new EventsError(CODES.forbidden, "you can't read this board")
+        let root: number | undefined
+        if (input.filter.thread !== undefined) {
+          const found = await this.engine.threadRoot(input.filter.thread)
+          if (!found || found.deleted || !access.readable(found.channel)) throw new EventsError(CODES.notFound, `no thread ${input.filter.thread} you can read on this board`, { kind: 'thread' })
+          root = found.id
+        } else if (input.filter.channel !== undefined && !access.readable(input.filter.channel)) {
+          throw new EventsError(CODES.forbidden, `you can't read ${input.filter.channel}`)
+        }
+        // A new endpoint proves it wants deliveries first. The cap is checked again as it's kept;
+        // here it saves a person past it the challenge.
+        const subscriptions = this.engine.subscriptions
+        if (!subscriptions.find(input.id, now) && subscriptions.heldBy(input.principal, now) < SUBSCRIPTIONS_MAX && !subscriptions.verified(input.principal, input.url, now))
+          await verify(input.url, input.secret, input.id)
+        return { ok: true, value: await this.engine.subscribe(input, root, grant(input.ttlMs, now), now) }
+      } catch (error) {
+        return { ok: false, error: eventsFailure(error) }
+      }
+    })
+  }
+
+  /** Ends a person's subscription now, and drops what it had waiting. */
+  async eventsUnsubscribe(id: string, board: string | null, team: Team, version?: CallerVersion): Promise<EventsAnswer> {
+    this.reloader.newer(version)
+    return this.reloader.spell(async () => {
+      await this.engine.ready
+      this.named(board, team)
+      if (!this.engine.subscriptions.remove(id)) return { ok: false, error: { code: CODES.notFound, message: 'no such subscription', data: { kind: 'subscription' } } }
+      return { ok: true, value: { resultType: 'complete' } }
+    })
+  }
+
+  /**
+   * Sends what MCP Events' subscriptions have due (spec 10, "Events"), as each subscriber may read
+   * now: a post they can no longer read is dropped, and a subscriber who can read nothing here is
+   * sent `terminated` and their subscription ends.
+   */
+  private async deliverEvents() {
+    const { team, name } = this.boardRef()
+    if (!team) return
+    const subscriptions = this.engine.subscriptions
+    // A hosted team past its rate sends later, as its wakes do: before anything is held for sending.
+    if (subscriptions.nextDue() === null) return
+    if (await this.throttled(team)) {
+      this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
+      return
+    }
+    // A slow endpoint holds this alarm, so a run stops after DELIVERY_MS and arms the rest.
+    const until = Date.now() + DELIVERY_MS
+    for (let pass = 0; pass < 4 && Date.now() < until; pass++) {
+      const due = subscriptions.due(Date.now(), 25)
+      if (due.length === 0) break
+      await Promise.all(
+        Map.groupBy(due, (one) => one.subscription.id)
+          .values()
+          .map(async (items) => {
+            const { subscription } = items[0]!
+            // In order within a subscription, and none after one fails: its endpoint is down or slow,
+            // and the rest come back once their hold lapses. Each POST is decided as things are when
+            // it starts: an unsubscribe or a revoked grant mid-run stops the rest.
+            for (const [at, item] of items.entries()) {
+              const access = await this.readerNow(subscription.principal, subscription.handle)
+              // Looked up after the await: an unsubscribe that landed meanwhile stops it, and a
+              // renewal's new secret signs it.
+              const live = subscriptions.find(subscription.id, Date.now())
+              if (!live) return
+              if (!access?.anywhere('read')) {
+                subscriptions.remove(subscription.id)
+                return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
+              }
+              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
+              if (!(await this.deliverOne({ ...item, subscription: live }, access, { team: team.id, board: name }))) return
+            }
+          }),
+      )
+    }
+    this.engine.armDeliveries()
+  }
+
+  /** Sends one delivery, or drops it when its subscriber can't read its channel now: whether the endpoint failed it. */
+  private async deliverOne(item: Due, access: Access, where: { team: string; board: string | null }): Promise<boolean> {
+    const subscriptions = this.engine.subscriptions
+    if (!access.readable(item.channel)) {
+      subscriptions.drop(item.id)
+      return true
+    }
+    const { eventId, timestamp, data } = item.body
+    const body = JSON.stringify({
+      eventId,
+      name: POSTED,
+      timestamp,
+      data: { ...data, team_id: where.team, board_id: where.board ?? 'default', board_name: where.board },
+      cursor: subscriptions.watermark(item.subscription.id),
+    })
+    const outcome = await deliver(item.subscription.url, item.subscription.secrets, item.subscription.id, item.id, body)
+    if (subscriptions.settle(item, outcome, Date.now())) this.engine.noteFailure('(mcp events)', item.subscription.id, 0, new Error(`gave up on post ${item.idx}: ${outcome.ok ? 'ok' : outcome.error}`))
+    return outcome.ok
   }
 
   /**
