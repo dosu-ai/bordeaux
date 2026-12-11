@@ -342,8 +342,8 @@ How it runs:
   `X-MCP-Subscription-Id`, follows no redirect, and gives up after 5 s. A 2xx is done, 410 and
   413 are never retried, and anything else is tried again after 30 s, doubling, 5 tries in all;
   then it is given up and noted in `ownFailures()`. A hosted team's deliveries share its wake
-  rate limit. One alarm sends for at most 15 s, and a subscription's batch stops at its first
-  failure, so a slow endpoint holds up neither the board nor anyone else's deliveries for long.
+  rate limit. One alarm starts no POST after 15 s (one already started keeps its 5 s), and a
+  subscription's batch stops at its first failure, so a slow endpoint holds up neither the board nor anyone else's deliveries for long.
 - **Cursors** are the board log's (a message ID marks its post), so a cursor from
   `get_board_thread` works. Each delivery and renewal carries a watermark: the post before the
   oldest still waiting. A new subscription with a cursor is sent the matching posts since it, at
