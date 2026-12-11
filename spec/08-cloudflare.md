@@ -163,8 +163,8 @@ measured").
   vendored). Nothing goes in the log or in storage, so a reset or an eviction forgets it,
   which costs at most one lease (2 minutes). A post ends its author's typing in that thread.
   A wait on `/typing` is held on the board's DO, not the TailDO: the list changes only on a
-  call the board's DO answers, and a change wakes each waiter for one filter and one hash,
-  not a feed. A reload answers it at once. Each inspector with a thread open holds one.
+  call the board's DO answers or when a lease there runs out, which wakes each waiter on its
+  own timer. A change costs each waiter one filter and one hash, not a feed. A reload answers it at once. Each inspector with a thread open holds one.
 
 **SSE length.** The Worker drives the stream: `board()` loops `events` pages. `streamMaxMs` is
 15 minutes. Clients reconnect with `after` either way. Workers have no wall-clock limit while
