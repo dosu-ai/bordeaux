@@ -61,7 +61,10 @@ export const devPeople = (env: BordeauxEnv) => env.BORDEAUX_DEV === '1' && (!env
 
 /** A request's or response's body, or null once it's more than `limit` bytes (upstream `readUpTo`). */
 export async function readUpTo(request: Request | Response, limit: number): Promise<Uint8Array | null> {
-  if (Number(request.headers.get('content-length') ?? 0) > limit) return null
+  if (Number(request.headers.get('content-length') ?? 0) > limit) {
+    await request.body?.cancel().catch(() => {})
+    return null
+  }
   if (request.body === null) return new Uint8Array(0)
   const reader = request.body.getReader()
   const chunks: Uint8Array[] = []
