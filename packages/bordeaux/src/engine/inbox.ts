@@ -59,12 +59,14 @@ type FollowingState = {
   channels: Record<string, Followed>
   /** By the thread's root, with how it's followed: they posted in it (`posted` is their newest post there), asked to, or were mentioned in it, whichever came last. */
   threads: Record<string, Followed & { by: FollowView['by']; posted?: number }>
+  /** The threads they left, by the root: quiet whatever channel they follow covers it, until they post in it, are mentioned in it, or ask to follow it. */
+  left: Record<string, true>
 }
 
 const followingReducer = reducer({
   contract: readersContract,
-  name: 'board.following.v1',
-  initialState: { taken: 0, channels: {}, threads: {} } as FollowingState,
+  name: 'board.following.v2',
+  initialState: { taken: 0, channels: {}, threads: {}, left: {} } as FollowingState,
 }).fold((state, event) => {
   const said = new Date(event.createdAt).getTime()
   switch (event.type) {
@@ -76,12 +78,15 @@ const followingReducer = reducer({
       break
     case 'thread.followed':
       setOwn(state.threads, String(event.payload.thread), { by: event.payload.by ?? 'asked', when: event.payload.when ?? said, order: event.index })
+      delete state.left[String(event.payload.thread)]
       break
     case 'thread.unfollowed':
       delete state.threads[String(event.payload.thread)]
+      setOwn(state.left, String(event.payload.thread), true)
       break
     case 'thread.posted':
       setOwn(state.threads, String(event.payload.thread), { by: 'posted', posted: event.payload.at, when: event.payload.when, order: event.index })
+      delete state.left[String(event.payload.thread)]
       break
     case 'log.taken':
       state.taken = Math.max(state.taken, event.payload.through)
@@ -342,7 +347,7 @@ export function createInbox(options: { store: ReaderStore }) {
    * it was gone through for them to its head, so many events at a time, each post looked at once.
    * One of their own follows its thread, and reads their item for it up to itself. Any other is
    * theirs when it mentions them, when they follow its thread, or when a channel they follow
-   * covers it, and it arrives in their inbox where its principal may read now. Where it may not,
+   * covers it and they haven't left its thread, and it arrives in their inbox where its principal may read now. Where it may not,
    * it isn't theirs, and stays so once they're let in: the request passes it over, and nothing is
    * kept of it. A reader's first request starts at the first message that could be theirs
    * (`begins`), not at the board's first.
@@ -379,6 +384,9 @@ export function createInbox(options: { store: ReaderStore }) {
       // Which threads the reader follows, and which have an item, as this goes.
       const followed = new Map<number, boolean>()
       const follows = (root: number) => followed.get(root) ?? own(state.threads, String(root)) !== undefined
+      /** Whether a channel they follow brings them what's in this thread: one that covers `channel`, unless they left the thread and nothing followed it for them since. */
+      const channelBrings = (root: number, channel: string) =>
+        (follows(root) || own(state.left, String(root)) === undefined) && Object.keys(state.channels).some((each) => covers(each, channel))
       const brought = new Set<number>()
       const arrive = async (post: Arrival) => {
         arriving.push({
@@ -459,7 +467,7 @@ export function createInbox(options: { store: ReaderStore }) {
             [
               ...(payload.for === me ? (['task'] as const) : []),
               ...(follows(task.id) ? (['thread'] as const) : []),
-              ...(Object.keys(state.channels).some((channel) => covers(channel, task.channel)) ? (['channel'] as const) : []),
+              ...(channelBrings(task.id, task.channel) ? (['channel'] as const) : []),
             ],
           )
           if (reasons.length === 0 || (await readiedItThemselves(payload.id, at, events[place - 1]))) continue
@@ -482,7 +490,7 @@ export function createInbox(options: { store: ReaderStore }) {
           [
             ...(mentionedActors(payload.text).includes(me) ? (['mention'] as const) : []),
             ...(follows(root) ? (['thread'] as const) : []),
-            ...(Object.keys(state.channels).some((channel) => covers(channel, payload.channel)) ? (['channel'] as const) : []),
+            ...(channelBrings(root, payload.channel) ? (['channel'] as const) : []),
           ],
         )
         if (reasons.length === 0) continue
@@ -836,7 +844,8 @@ export function createInbox(options: { store: ReaderStore }) {
         return { unfollowed: true }
       }
       const root = found.re ?? found.id
-      if (!own(state.threads, String(root))) return { unfollowed: false }
+      // Leaving is said for a thread they never followed too: a channel they follow, now or later, would bring it.
+      if (own(state.left, String(root))) return { unfollowed: false }
       await mine.append({ type: 'thread.unfollowed', payload: { reader, thread: root } })
       return { unfollowed: true }
     },
