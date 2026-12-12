@@ -27,6 +27,30 @@ describe('an inbox', () => {
     expect((await api(writer, 'GET', '/me/inbox')).body.items).toEqual([])
   })
 
+  it('keeps a thread its reader left quiet in a channel they follow, until a mention follows it again', async () => {
+    const writer = await tokenFor(221, 'kit')
+    const reader = await tokenFor(222, 'lou')
+    expect((await api(reader, 'POST', '/me/inbox/follow', { channel: 'inbox-left' })).status).toBe(200)
+    const root = (await api(writer, 'POST', '/messages', { channel: 'inbox-left', text: 'a thread to leave' })).body.message
+    const unread = async (thread: string) =>
+      (await api(reader, 'GET', '/me/inbox')).body.items.find((item: { thread: string }) => item.thread === thread)?.unread
+    expect(await unread(root.id)).toBe(1)
+
+    // It reached them by the channel alone, and leaving it is theirs to say all the same.
+    expect((await api(reader, 'POST', '/me/inbox/unfollow', { thread: root.id })).body).toEqual({ unfollowed: true })
+    expect((await api(reader, 'POST', '/me/inbox/unfollow', { thread: root.id })).body).toEqual({ unfollowed: false })
+    await api(writer, 'POST', '/messages', { re: root.id, text: 'after they left' })
+    const beside = (await api(writer, 'POST', '/messages', { channel: 'inbox-left', text: 'a new thread beside it' })).body.message
+    expect(await unread(beside.id)).toBe(1)
+    expect(await unread(root.id)).toBe(1)
+
+    // A mention is the way back in, and what's written next arrives again.
+    await api(writer, 'POST', '/messages', { re: root.id, text: 'back in, @[bordeaux:user:222]' })
+    expect(await unread(root.id)).toBe(2)
+    await api(writer, 'POST', '/messages', { re: root.id, text: 'after the mention' })
+    expect(await unread(root.id)).toBe(3)
+  })
+
   it("keeps each reader's inbox in the board's log: rebuilt from it, and carried by an export", async () => {
     const person = await tokenFor(203, 'iris')
     await api(person, 'POST', '/admin/boards', { name: 'inbox-old' })
