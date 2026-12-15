@@ -83,6 +83,8 @@ export class TailDO extends DurableObject<BordeauxEnv> {
         // Its access may have a rename this hasn't followed: the feed is read as of it, or later.
         const needs = Math.max(after ?? 0, wire.renamed ?? 0)
         if (needs > 0) await this.reach(needs)
+        // Still short of the caller's rename after catching up (one catch-up reads at most 500 events): the board answers it.
+        if (wire.renamed !== undefined && this.at!.index < wire.renamed) throw new StaleAccess()
         const page = await feedPage(this.source, caller, query, after, this.hurried.signal)
         if (!this.renames.stale(caller.principal.access)) return { ok: true, value: page }
         throw new StaleAccess()
