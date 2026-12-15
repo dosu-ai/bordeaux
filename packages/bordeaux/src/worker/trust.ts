@@ -316,7 +316,7 @@ export function createTrust(options: {
     async stored(): Promise<StoredGrant[]> {
       const { state } = await latest()
       const grants = Object.values(state.grants).map(storedGrant)
-      renamed.set(grants, state.renamed ?? 0)
+      renamed.set(grants, state.renamed)
       return grants
     },
     /** The newest rename `grants`, an array `stored()` answered, had: 0 for one it didn't. */

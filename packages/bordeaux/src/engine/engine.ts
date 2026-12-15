@@ -18,7 +18,7 @@ import { actorSeen, avatarAbove, ownedActor } from '../upstream/server/actors.ts
 import { actorDirectory, actorsPage, type ActorDirectory } from '../upstream/server/actors-page.ts'
 import { wroteAs } from '../upstream/server/auth.ts'
 import { badRequest, duplicateId, forbidden, notFound, textTooLong } from '../upstream/server/errors.ts'
-import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, type Reader } from '../upstream/server/feed.ts'
+import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, wasRenamed, type Reader } from '../upstream/server/feed.ts'
 import type { BoardSession } from '../upstream/server/a2.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
 import { createRenames, StaleAccess } from '../upstream/server/renames.ts'
@@ -868,7 +868,7 @@ export class BoardEngine {
    * `channelsNow`). Empty on a board that never renamed a channel: nothing is read for it.
    */
   private async channelsNow(ids: readonly number[]): Promise<Map<number, string>> {
-    if (ids.length === 0 || Object.keys(this.views.channels.moved).length === 0) return new Map()
+    if (ids.length === 0 || !wasRenamed(this.views.channels)) return new Map()
     return this.tables.channelsOf(ids)
   }
 
@@ -2479,9 +2479,14 @@ export class BoardEngine {
     return { index: this.log.head(), actors: this.views.actors, moved: this.views.channels.moved, renamed: this.views.channels.renamed }
   }
 
-  /** The channel each of `ids` is in now, for a TailDO's feeds (upstream's `MessageTables.channelsOf`). */
-  channelsOf(ids: readonly number[]): Promise<Map<number, string>> {
-    return this.tables.channelsOf(ids)
+  /**
+   * The channel each of `ids` is in now, for a TailDO's feeds (upstream's `MessageTables.channelsOf`),
+   * with the newest rename it includes: the TailDO holds its readers' access to it (upstream's `createReads`).
+   */
+  async channelsOf(ids: readonly number[]): Promise<{ channels: Map<number, string>; renamed: number }> {
+    const channels = await this.tables.channelsOf(ids)
+    // Read after the channels, so it's never older than a rename they show.
+    return { channels, renamed: this.views.channels.renamed }
   }
 
   /**

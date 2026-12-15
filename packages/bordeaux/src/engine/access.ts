@@ -52,8 +52,7 @@ export function foldAccess(state: AccessState, event: AccessEvent): AccessState 
       delete state.grants[event.payload.id]
       break
     case 'channel.renamed':
-      // A fold kept before 0.83 has no `renamed`: none was.
-      state.renamed = Math.max(state.renamed ?? 0, event.payload.index)
+      state.renamed = Math.max(state.renamed, event.payload.index)
       break
   }
   return state

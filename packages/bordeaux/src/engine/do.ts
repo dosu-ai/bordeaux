@@ -316,7 +316,10 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     })
   }
 
-  /** The channel each of `ids` is in now: a rename moves a message without changing it. */
+  /**
+   * The channel each of `ids` is in now (a rename moves a message without changing it), and the
+   * newest rename that answer includes, which the TailDO may not have followed yet.
+   */
   async tailChannelsOf(ids: number[]) {
     return this.reloader.spell(async () => {
       await this.engine.ready

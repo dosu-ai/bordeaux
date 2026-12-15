@@ -7,6 +7,12 @@ import { channelOfPost, foldActors, type Actor, type ActorsState, type Channel, 
 import { own, setOwn } from '../upstream/contract/own.ts'
 import { actorAbove } from '../upstream/contract/profiles.ts'
 
+/** Notes that `from` became `to` at event `index`: where the fold, a load, and a TailDO's follow each keep a rename. */
+export function noteMove(channels: ChannelsState, from: string, to: string, index: number) {
+  ;(own(channels.moved, from) ?? setOwn(channels.moved, from, [])).push({ to, index })
+  channels.renamed = index
+}
+
 export function createViewTables(storage: DurableObjectStorage) {
   storage.sql.exec('create table if not exists bx_actors (id text primary key, data text not null)')
   storage.sql.exec('create table if not exists bx_channels (path text primary key, data text not null)')
@@ -77,8 +83,7 @@ export class Views {
     for (const row of storage.sql.exec<{ path: string; data: string }>('select path, data from bx_channels').toArray())
       setOwn(this.channels.byPath, row.path, JSON.parse(row.data) as Channel)
     for (const row of storage.sql.exec<{ idx: number; from_path: string; to_path: string }>('select idx, from_path, to_path from bx_channel_moves order by idx').toArray()) {
-      ;(own(this.channels.moved, row.from_path) ?? setOwn(this.channels.moved, row.from_path, [])).push({ to: row.to_path, index: Number(row.idx) })
-      this.channels.renamed = Number(row.idx)
+      noteMove(this.channels, row.from_path, row.to_path, Number(row.idx))
     }
     for (const row of storage.sql.exec<{ actor: string; idx: number }>('select actor, idx from bx_assigned').toArray()) setOwn(this.assigned, row.actor, Number(row.idx))
   }

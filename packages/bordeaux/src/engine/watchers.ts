@@ -200,7 +200,7 @@ export function headMessages(state: QueueState, now: number): number[] {
  * `pull`). Each is checked where its message is now, which `channelsNow` says of the messages a
  * rename moved (`headMessages`' messages), and handed out with that channel.
  */
-export function pull(state: QueueState, options: { access: Access; limit: number; now: number; channelsNow?: ReadonlyMap<number, string> }): { events: QueueEvent[]; matches: MatchView[] } {
+export function pull(state: QueueState, options: { access: Access; limit: number; now: number; channelsNow: ReadonlyMap<number, string> }): { events: QueueEvent[]; matches: MatchView[] } {
   const now = options.channelsNow ?? new Map<number, string>()
   const { events, leased } = lease(state, {
     ...options,

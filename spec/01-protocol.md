@@ -128,7 +128,8 @@ any field the board doesn't know.
 
 Since 0.83.1 a thread's key (a message's `thread`) names the thread's root wherever a message's
 ID goes: `re`, `/messages/:id` and its writes, a task's ID, and a schedule's `re`. A key that
-names no thread's root answers 404 `message_not_found`.
+names no thread's root answers 404 `message_not_found`. The inbox's bodies are the exception, as
+upstream has them: `POST /me/inbox`, follow, and unfollow take the root's ID, not its key.
 
 ### Where a thread syncs, and sources
 
