@@ -737,10 +737,14 @@ main > #pour ~ section {
   display: none;
 }
 #pour svg {
-  width: min(360px, 92vw, 54vh);
+  width: min(360px, 100%, 54vh);
   height: auto;
   overflow: visible;
-  color: color-mix(in srgb, var(--ink) 82%, #96a7bd);
+}
+@media (max-width: 379px) {
+  #pour svg {
+    width: min(288px, 100%, 54vh);
+  }
 }
 #pour p {
   margin: 18px 0 0;
@@ -750,56 +754,49 @@ main > #pour ~ section {
   font-weight: 570;
 }
 #detail #pour svg {
-  width: min(190px, 40vh);
+  width: min(216px, 40vh);
 }
 #detail #pour p {
   font-size: 17px;
 }
-#pour .flow {
-  opacity: 0;
-}
+#pour .flow,
 #pour .splashes {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
   #pour .goblet {
-    animation: serve var(--cycle) both infinite;
+    animation: serve var(--cycle) steps(6) both infinite;
   }
   #pour .decanter {
-    transform-origin: 184px 94px;
-    animation: tilt var(--cycle) infinite;
+    animation: lift var(--cycle) steps(3) infinite;
   }
   #pour .flow {
     opacity: 1;
-    stroke-dasharray: 100 130;
-    animation: stream var(--cycle) linear infinite;
+    animation: stream var(--cycle) steps(8) infinite;
+  }
+  #pour .flecks {
+    animation: fall 0.4s steps(5) infinite;
   }
   #pour .level {
     animation: fill-glass var(--cycle) infinite;
   }
   #pour .swirl {
-    animation: swirl 1.4s ease-in-out alternate infinite;
+    animation: swirl 1.3s steps(8) alternate infinite;
   }
   #pour .splashes {
     animation: splash var(--cycle) infinite;
   }
-  #pour .ripple {
-    transform-origin: 146px 165px;
-    animation: ripple 0.73s infinite;
-  }
   #pour .fizz {
-    animation: bubbles 1.15s infinite;
+    animation: bubbles 0.8s steps(4) infinite;
   }
   #pour .shine {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: twinkle 2s ease-in-out infinite;
+    animation: twinkle 1.6s steps(1) infinite;
   }
-  #pour svg > g:nth-last-child(2) .shine {
-    animation-delay: -0.8s;
+  #pour .shine:nth-child(2) {
+    animation-delay: -0.6s;
   }
-  #pour svg > g:last-child .shine {
-    animation-delay: -1.4s;
+  #pour .shine:last-child {
+    animation-delay: -1s;
   }
   #pour p {
     animation: caption var(--cycle) -0.35s both infinite;
@@ -814,128 +811,124 @@ main > #pour ~ section {
   }
   89% {
     opacity: 0;
-    transform: translateX(38px);
+    transform: translateX(6px);
   }
   90% {
     opacity: 0;
-    transform: translateX(-38px);
+    transform: translateX(-6px);
   }
 }
-@keyframes tilt {
+@keyframes lift {
   0%,
+  48%,
   100% {
-    transform: rotate(5deg);
+    transform: none;
   }
-  38%,
-  48% {
-    transform: rotate(-2deg);
-  }
-  71%,
-  90% {
-    transform: translate(18px, -28px) rotate(22deg);
+  66%,
+  84% {
+    transform: translate(3px, -3px);
   }
 }
 @keyframes stream {
   0% {
-    stroke-dashoffset: 100;
+    clip-path: inset(0 0 100% 0) fill-box;
   }
-  9% {
-    stroke-dashoffset: 0;
-  }
+  8%,
   48% {
-    stroke-dashoffset: 0;
+    clip-path: inset(0) fill-box;
   }
-  56%,
+  54%,
   100% {
-    stroke-dashoffset: -102;
+    clip-path: inset(100% 0 0 0) fill-box;
+  }
+}
+@keyframes fall {
+  to {
+    transform: translateY(5px);
   }
 }
 @keyframes fill-glass {
   0%,
   8%,
-  89% {
-    transform: translateY(28px);
+  89%,
+  100% {
+    transform: translateY(6px);
+    animation-timing-function: steps(7);
   }
   53% {
-    transform: translateY(-3px);
+    transform: translateY(-1px);
+    animation-timing-function: steps(1);
   }
-  63%,
+  60%,
   88% {
     transform: translateY(0);
   }
 }
 @keyframes swirl {
   from {
-    transform: translate(-15px, 1.8px);
+    transform: translateX(-4px);
   }
   to {
-    transform: translate(15px, -1.8px);
+    transform: translateX(4px);
   }
 }
 @keyframes splash {
   0%,
   8% {
     opacity: 0;
-    transform: translateY(36px);
+    transform: translateY(10px);
+    animation-timing-function: steps(4);
   }
-  12% {
+  16% {
     opacity: 1;
-    transform: translateY(25px);
+    transform: translateY(6px);
+    animation-timing-function: steps(2);
   }
-  20% {
-    opacity: 0.2;
-    transform: translateY(30px);
+  23% {
+    opacity: 0;
+    transform: translateY(8px);
+    animation-timing-function: steps(5);
   }
-  28% {
+  30% {
     opacity: 1;
-    transform: translateY(9px);
+    transform: translateY(3px);
+    animation-timing-function: steps(2);
   }
-  35% {
-    opacity: 0.3;
-    transform: translateY(16px);
+  37% {
+    opacity: 0;
+    transform: translateY(5px);
+    animation-timing-function: steps(6);
   }
-  44% {
+  47% {
     opacity: 1;
-    transform: translateY(-6px);
+    transform: translateY(-1px);
+    animation-timing-function: steps(4);
   }
   54%,
   100% {
     opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes ripple {
-  from {
-    opacity: 0.7;
-    transform: scale(0.25);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.65);
+    transform: translateY(3px);
   }
 }
 @keyframes bubbles {
   from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  50% {
-    opacity: 0.8;
+    transform: translateY(2px);
   }
   to {
-    opacity: 0;
-    transform: translateY(-9px);
+    transform: translateY(-2px);
   }
 }
 @keyframes twinkle {
   0%,
-  100% {
-    transform: scale(0.35) rotate(-12deg);
-    opacity: 0.45;
+  85% {
+    opacity: 0.35;
+  }
+  15%,
+  70% {
+    opacity: 1;
   }
   50% {
-    transform: scale(1.05) rotate(10deg);
-    opacity: 1;
+    opacity: 0;
   }
 }
 @keyframes caption {
