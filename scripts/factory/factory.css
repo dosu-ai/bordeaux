@@ -39,7 +39,7 @@ button {
   text-align: left;
   padding: 0;
 }
-button:focus-visible {
+:is(button, select, input):focus-visible {
   outline: 2px solid var(--iris);
   outline-offset: -3px;
 }
@@ -61,8 +61,11 @@ header,
 .brand,
 nav,
 .toolbar,
-.range,
-#filters,
+.controls,
+.picker,
+.duration,
+.actions,
+.presets,
 .by,
 .state,
 #close {
@@ -89,20 +92,8 @@ h1 {
   border-radius: 8px;
   margin-bottom: 10px;
 }
-#filters,
-.toolbar {
-  min-height: 54px;
-  gap: 8px;
-  padding-bottom: 12px;
-  flex: none;
-}
-#filters {
-  flex-wrap: wrap;
-  gap: 4px;
-}
-#filters button,
-.range button,
 nav button,
+#windowForm button,
 #close {
   font-size: 13px;
   line-height: 18px;
@@ -112,36 +103,121 @@ nav button,
   padding: 8px 10px;
   white-space: nowrap;
 }
-#filters span {
-  font-variant-numeric: tabular-nums;
-  margin-left: 3px;
-  font-size: 12px;
-}
-#filters button[aria-pressed='true'],
 nav button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--ink) 9%, var(--paper));
   color: var(--ink);
   font-weight: 620;
 }
-.toolbar h2 {
+.toolbar h2,
+#windowTitle {
   font-size: 17px;
   letter-spacing: -0.4px;
 }
-.range {
-  background: var(--wash);
+.controls {
+  gap: 9px;
+  margin-left: auto;
+}
+.picker,
+#amount {
+  position: relative;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 9px;
-  padding: 2px;
-  gap: 2px;
-}
-.range button {
-  padding: 5px 11px;
+  height: 40px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 530;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
-.range button[aria-pressed='true'] {
+.picker:hover {
+  background: var(--wash);
+}
+.picker svg {
+  position: absolute;
+  pointer-events: none;
+  color: var(--quiet);
+  left: 11px;
+}
+.picker::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--quiet);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  pointer-events: none;
+}
+.picker select,
+#windowLabel {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  padding: 0 32px 0 12px;
+}
+#status,
+#windowLabel {
+  padding-left: 34px;
+}
+#windowLabel {
+  display: block;
+  line-height: 38px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#windowPicker {
+  width: min(348px, calc(100vw - 24px));
+  overflow: auto;
+}
+#windowForm {
+  padding: 20px;
+}
+.presets,
+.duration,
+.actions {
+  gap: 8px;
+  margin-top: 18px;
+}
+#windowForm button {
+  min-height: 42px;
+  padding-inline: 14px;
+  color: var(--ink);
+}
+.presets button {
+  flex: 1;
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.presets [aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--wash);
+}
+#amount {
+  min-width: 0;
+  flex: 1;
+  padding: 0 10px;
+  font-size: 16px;
+}
+.duration .picker {
+  width: 44%;
+}
+.actions {
+  justify-content: flex-end;
+}
+#windowForm #apply {
   background: var(--ink);
   color: var(--paper);
-  font-weight: 600;
 }
 .by {
   gap: 8px;
@@ -294,9 +370,8 @@ main {
   padding-bottom: 22px;
 }
 header {
-  padding: 24px 0;
-  margin-bottom: 17px;
-  border-bottom: 1px solid var(--line);
+  padding: 22px 0;
+  gap: 28px;
 }
 nav {
   gap: 4px;
@@ -304,31 +379,6 @@ nav {
 nav button {
   padding: 9px 15px;
   font-size: 14px;
-}
-#filters {
-  padding: 0;
-  min-height: 0;
-  flex: 1;
-}
-#filters button {
-  padding-inline: 12px;
-}
-#filters span {
-  color: var(--quiet);
-}
-#filter-claimed span {
-  color: var(--jade);
-}
-#filter-blocked span,
-#filter-failed span {
-  color: var(--wine);
-}
-#filter-completed span {
-  color: var(--iris);
-}
-.range button {
-  min-width: 43px;
-  text-align: center;
 }
 section,
 #detail {
@@ -373,6 +423,7 @@ section,
   white-space: nowrap;
   transform: translate(-50%, -50%);
   font: 12px var(--number);
+  text-align: center;
 }
 .axis b {
   right: 0;
@@ -503,33 +554,6 @@ section,
   height: 1px;
   overflow: hidden;
 }
-#lanes h3,
-summary {
-  font-size: 13px;
-  font-weight: 550;
-  margin: 0;
-  color: var(--quiet);
-  background: var(--wash);
-  border-bottom: 1px solid var(--line);
-  padding: 13px var(--pad);
-}
-summary {
-  cursor: pointer;
-}
-details:not([open]) summary {
-  border: none;
-}
-.context {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  align-self: center;
-  color: var(--quiet);
-  font-size: 13px;
-  line-height: 1.55;
-}
 #feed {
   width: min(100%, 840px);
   margin: 0 auto;
@@ -575,14 +599,11 @@ dialog .toolbar {
     height: 28px;
     width: 28px;
   }
-  #filters button {
-    padding-inline: 8px;
-  }
 }
 @media (max-width: 820px) {
   header {
-    padding: 14px 0;
-    margin-bottom: 10px;
+    padding: 12px 0;
+    gap: 12px;
   }
   h1 {
     font-size: 22px;
@@ -590,26 +611,6 @@ dialog .toolbar {
   nav button {
     padding: 12px 10px;
     font-size: 13px;
-  }
-  main > .toolbar {
-    flex-direction: column-reverse;
-    align-items: stretch;
-    gap: 6px;
-    padding-bottom: 9px;
-  }
-  .range {
-    align-self: stretch;
-  }
-  .range button {
-    flex: 1;
-    padding: 9px 14px;
-  }
-  #filters {
-    flex: none;
-    gap: 1px;
-  }
-  #filters button {
-    min-height: 42px;
   }
   .lane,
   #ruler {
@@ -653,9 +654,7 @@ dialog .toolbar {
   .elapsed {
     font-size: 11px;
   }
-  .context {
-    margin: 0 0 14px 36px;
-  }
+
   .summary {
     -webkit-line-clamp: 2;
   }
@@ -669,6 +668,26 @@ dialog .toolbar {
     padding-left: 16px;
   }
 }
+@media (max-width: 740px) {
+  header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .controls {
+    width: 100%;
+    margin: 0;
+    gap: 8px;
+  }
+  .controls .picker {
+    min-width: 0;
+    flex: 1;
+    height: 42px;
+  }
+  #windowLabel {
+    max-width: none;
+    line-height: 40px;
+  }
+}
 @media (max-width: 480px) {
   main {
     padding-inline: 10px;
@@ -677,13 +696,16 @@ dialog .toolbar {
   #ruler {
     padding-inline: 15px;
   }
-  #filters button {
-    flex: 1 0 21%;
-    padding-inline: 4px;
-    text-align: center;
-    font-size: 12px;
-  }
   .axis span:nth-child(7) {
     display: none;
+  }
+}
+@media (max-width: 380px) {
+  .controls svg {
+    display: none;
+  }
+  #status,
+  #windowLabel {
+    padding-left: 11px;
   }
 }

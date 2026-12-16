@@ -35,18 +35,19 @@ const stamp = (timestamp) => day(timestamp) + ' ' + clock(timestamp)
 const stateLabel = (s) => '<span class="state ' + s + '">' + (shapes[s] ? icon(s, 13) : '') + cap(s) + '</span>'
 const main = document.querySelector('main')
 const base = new URL('.', document.currentScript.src)
-const dialog = document.querySelector('dialog')
+const dialog = $('thread')
 let tasks = []
 let filter = 'open'
 let selected
-let hours
+let minutes
+const windowKey = 'bordeaux.window.' + base.pathname
 let now = Date.now()
 let opener
 let threadRequest = 0
 const openStates = new Set(['claimed', 'blocked', 'ready', 'waiting'])
-function matching(status) {
-  if (status === 'all') return tasks
-  return tasks.filter((t) => (status === 'open' ? openStates.has(t.state) : t.state === status))
+function matching(rows, status) {
+  if (status === 'all') return rows
+  return rows.filter((t) => (status === 'open' ? openStates.has(t.state) : t.state === status))
 }
 
 function age(at) {
@@ -120,13 +121,12 @@ function update(id, html) {
   rendered.set(box, html)
   const focus = document.activeElement
   const restore = box.contains(focus) && focus.id
-  const expanded = box.querySelector('#older')?.open
   box.innerHTML = html
-  if (expanded && $('older')) $('older').open = true
   if (restore) $(restore)?.focus({ preventScroll: true })
 }
 
-const start = () => now - hours * 3600000
+const start = () => now - minutes * 60000
+const inWindow = (at) => at >= start() && at <= now
 const position = (at) => (100 * (at - start())) / (now - start())
 
 function duration(ms) {
@@ -166,19 +166,78 @@ function intervals(t) {
   return result
 }
 
+const picker = $('windowPicker')
+const amount = $('amount')
+const unit = $('unit')
+const presets = [...picker.querySelectorAll('[data-minutes]')]
+
 function selectWindow(value) {
-  hours = value
-  for (const button of document.querySelectorAll('.range button')) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.hours) === hours))
-  }
+  minutes = value
+  const days = minutes % 1440 === 0 && minutes > 1440
+  const hours = minutes % 60 === 0
+  const label = days ? minutes / 1440 + ' days' : hours ? minutes / 60 + ' hours' : minutes + ' min'
+  $('windowLabel').textContent = minutes === 60 ? 'Last hour' : 'Last ' + label
 }
 
+function setWindow(value) {
+  selectWindow(value)
+  try {
+    localStorage.setItem(windowKey, String(minutes))
+  } catch {
+    // The window still applies when the browser disables storage.
+  }
+  picker.close()
+  refreshView()
+}
+
+function validMinutes(value) {
+  return Number.isSafeInteger(value) && value > 0 && Number.isFinite(new Date(now - value * 60000).getTime())
+}
+
+try {
+  const saved = Number(localStorage.getItem(windowKey))
+  if (validMinutes(saved)) selectWindow(saved)
+} catch {
+  // Use the initial window when storage is unavailable.
+}
+
+function validateRange() {
+  for (const option of unit.options) {
+    option.textContent = option.dataset.unit + (amount.valueAsNumber === 1 ? '' : 's')
+  }
+  const value = amount.valueAsNumber * Number(unit.value)
+  amount.setCustomValidity(amount.valueAsNumber > 0 && !validMinutes(value) ? 'Choose a shorter time window.' : '')
+  for (const button of presets) button.setAttribute('aria-pressed', String(Number(button.dataset.minutes) === value))
+}
+
+$('windowButton').addEventListener('click', () => {
+  const value = minutes ?? 60
+  unit.value = value > 1440 && value % 1440 === 0 ? '1440' : value % 60 === 0 ? '60' : '1'
+  amount.value = value / Number(unit.value)
+  validateRange()
+  picker.showModal()
+})
+$('windowForm').addEventListener('input', validateRange)
+$('windowForm').addEventListener('submit', (event) => {
+  event.preventDefault()
+  setWindow(amount.valueAsNumber * Number(unit.value))
+})
+$('cancel').addEventListener('click', () => picker.close())
+for (const button of presets) button.addEventListener('click', () => setWindow(Number(button.dataset.minutes)))
+$('status').addEventListener('change', () => {
+  filter = $('status').value
+  refreshView()
+})
+
 function scale() {
-  const steps = hours === 168 ? 7 : 6
+  const steps = minutes === 10080 ? 7 : 6
   $('tasks').style.setProperty('--step', 100 / steps + '%')
   const ticks = Array.from({ length: steps }, (_, i) => {
     const at = start() + ((now - start()) * i) / steps
-    return `<span style="left:${position(at)}%" title="${stamp(at)}">${hours === 168 ? day(at) : clock(at)}</span>`
+    let label = clock(at)
+    if (minutes < steps) label += ':' + String(new Date(at).getSeconds()).padStart(2, '0')
+    if (minutes > 1440) label = day(at) + (minutes < steps * 1440 ? '<br>' + label : '')
+    return `<span style="left:${position(at)}%" title="${stamp(at)}">${label}</span>`
   })
   update('ruler', `<span class="heading">Task &amp; agent</span><div class="axis">${ticks.join('')}<b>Now</b></div>`)
 }
@@ -192,14 +251,14 @@ function track(t, spans) {
   const bars = spans.map((span) => {
     const { at, end, type, state } = span
     const title = spanTitle(span)
-    const left = Math.max(0, position(at))
+    const left = position(at)
     return `<span class="bar ${state} ${left > 50 ? 'late' : ''}" title="${title}"
         style="left:min(${left}%,100% - 3px);width:${position(end) - left}%">
       <span class="sr">${title}</span>
       <span aria-hidden="true" class="elapsed"><span>${cap(type)} · </span>${duration(end - at)}</span>
     </span>`
   })
-  if (!bars.length && t.lastAt >= start() && t.lastAt <= now) {
+  if (!bars.length && inWindow(t.lastAt)) {
     const title = 'Last event · ' + stamp(t.lastAt)
     bars.push(
       `<span class="point" style="left:clamp(6px,${position(t.lastAt)}%,100% - 6px)" title="${title}"><span class="sr">${title}</span></span>`,
@@ -209,7 +268,7 @@ function track(t, spans) {
 }
 
 function lane(t, spans) {
-  const timing = t.stateAt ? time(t.stateAt) : ''
+  const timing = t.stateAt && inWindow(t.stateAt) ? time(t.stateAt) : ''
   const name = escapeText(t.message.text || 'Task #' + t.id)
   const blocked = t.state === 'blocked' || t.state === 'failed'
   const note = blocked && t.reason ? escapeText(t.reason) : ''
@@ -219,65 +278,57 @@ function lane(t, spans) {
       <span class="by"><span>#${t.id}</span><b>${t.showAuthor ? 'Posted by ' : ''}${escapeText(t.actor)}</b>
         ${stateLabel(t.state)}${t.expired ? 'Lease expired' : timing}
       </span>
-      ${spans && note ? '<span class="summary">' + note + '</span>' : ''}
+      ${note ? '<span class="summary">' + note + '</span>' : ''}
     </span>
-    ${spans ? track(t, spans) : '<span class="context">' + (note || escapeText(t.reason || '') || time(t.lastAt)) + '</span>'}
+    ${track(t, spans)}
   </button>`
 }
 
 function list() {
-  update(
-    'filters',
-    ['open', ...states, 'all']
-      .map((s) => {
-        const count = matching(s).length
-        if (!count && filter !== s && s !== 'open' && s !== 'all') return ''
-        return `<button id="filter-${s}" data-filter="${s}" aria-pressed="${filter === s}">${cap(s)} <span>${count}</span></button>`
-      })
-      .join(''),
-  )
-  const rows = matching(filter)
-  if (!hours) {
+  if (!minutes) {
     const recentClaim = Math.max(
-      ...rows.flatMap((t) =>
+      ...matching(tasks, 'open').flatMap((t) =>
         intervals(t)
           .filter((s) => s.type === 'claimed')
           .map((s) => s.end),
       ),
     )
-    selectWindow([1, 6, 24, 168].find((h) => recentClaim >= now - h * 3600000) ?? 1)
+    const preset = presets.find((b) => recentClaim >= now - Number(b.dataset.minutes) * 60000)
+    selectWindow(Number(preset?.dataset.minutes ?? 60))
   }
-  if (main.dataset.view === 'feed') {
-    activity(rows)
-    return
-  }
-  scale()
-  const recent = []
-  const blockers = []
-  const older = []
-  for (const t of rows) {
-    const spans = intervals(t).filter((s) => s.end > start())
-    if (t.lastAt >= start() || t.state === 'claimed' || spans.some((s) => s.type === 'claimed' || s.at >= start())) {
-      recent.push(lane(t, spans))
-    } else if (t.state === 'blocked' || t.state === 'failed') blockers.push(lane(t))
-    else older.push(lane(t))
-  }
-  update(
-    'lanes',
-    (filter === 'open' && !rows.length
-      ? '<p class="empty">No open tasks. Select All to see past work.</p>'
-      : recent.join('') || '<p class="empty">No recent tasks in this window.</p>') +
-      (blockers.length ? `<h3>Needs attention · ${blockers.length}</h3>${blockers.join('')}` : '') +
-      (older.length
-        ? `<details id="older"><summary id="older-toggle">Outside this window · ${older.length}</summary>${older.join('')}</details>`
-        : ''),
+  // An active claim overlaps the window even if the agent hasn't posted recently.
+  const feed = main.dataset.view === 'feed'
+  const current = tasks.filter((t) =>
+    feed ? t.history.some(activityInWindow) : t.state === 'claimed' || inWindow(t.lastAt),
   )
+  update(
+    'status',
+    ['open', ...states, 'all']
+      .map((s) => {
+        const count = matching(current, s).length
+        return `<option value="${s}" ${s === filter ? 'selected' : ''}>${cap(s)} · ${count}</option>`
+      })
+      .join(''),
+  )
+  const rows = matching(current, filter)
+  if (feed) return activity(rows)
+  scale()
+  const lanes = rows.map((t) => {
+    const spans = intervals(t)
+      .filter((s) => s.end > start())
+      .map((s) => ({ ...s, at: Math.max(start(), s.at) }))
+    return lane(t, spans)
+  })
+  update('lanes', lanes.join('') || '<p class="empty">No matching tasks in this window.</p>')
+}
+
+function activityInWindow(event) {
+  return event.type !== 'task.created' && inWindow(Date.parse(event.createdAt))
 }
 
 function activity(rows) {
   const events = rows
-    .flatMap((t) => t.history.map((e) => ({ t, e })))
-    .filter(({ e }) => Date.parse(e.createdAt) >= now - hours * 3600000 && e.type !== 'task.created')
+    .flatMap((t) => t.history.filter(activityInWindow).map((e) => ({ t, e })))
     .sort((a, b) => Date.parse(b.e.createdAt) - Date.parse(a.e.createdAt) || Number(b.e.cursor) - Number(a.e.cursor))
   update(
     'feed',
@@ -384,15 +435,20 @@ dialog.addEventListener('close', () => {
   else document.querySelector('nav [aria-pressed=true]').focus()
 })
 
+function refreshView() {
+  list()
+  $(main.dataset.view).scrollTop = 0
+}
+
 document.addEventListener('click', (e) => {
-  if (e.target === dialog) {
-    const rect = dialog.getBoundingClientRect()
+  if (e.target instanceof HTMLDialogElement) {
+    const rect = e.target.getBoundingClientRect()
     if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
-      dialog.close()
+      e.target.close()
   }
   const button = e.target.closest('button')
   if (!button) return
-  const { filter: next, task, hours: windowHours, view } = button.dataset
+  const { task, view } = button.dataset
   if (button.id === 'close') return dialog.close()
   if (task) {
     selected = task
@@ -402,16 +458,13 @@ document.addEventListener('click', (e) => {
     dialog.showModal()
     return
   }
-  if (next) filter = next
-  if (windowHours) selectWindow(Number(windowHours))
   if (view) {
     main.dataset.view = view
     $('tasks').hidden = view !== 'tasks'
     $('feed').hidden = view !== 'feed'
     for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b === button))
+    refreshView()
   }
-  list()
-  $(main.dataset.view).scrollTop = 0
 })
 
 let controller, warning

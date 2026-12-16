@@ -257,14 +257,17 @@ Timeline and Activity share the status filter and time window. Both start on
 finishes, it leaves Open. Select **All** to include completed, failed and
 canceled tasks.
 
-Factory opens the shortest window (1h, 6h, 24h or 7d) that includes a recorded
+The clock opens four presets (1h, 6h, 24h and 7d) and a custom duration in
+whole minutes, hours or days. The browser saves the chosen duration locally.
+On a first visit, Factory picks the shortest preset that includes a recorded
 claim on an open task. It defaults to 1h if none fit.
 
-Bars show claims and blocked periods recorded in the event window. A bar that
-starts before the window shows its full duration. A diamond marks the latest
-event when the row has no known interval. Older blockers and failures stay
-visible below the chart. Other older tasks are collapsed. Choosing a longer
-window does not fetch older events.
+The window ends at the current time. Timeline shows tasks with activity in
+that window and claims still held. Bars and durations cover only the part of
+each interval inside the window. A diamond marks the latest event when the
+row has no known interval. Activity includes only events in the window.
+Status counts reflect the distinct tasks in the current view. Choosing a
+longer window does not fetch older events.
 
 Select a row to see its recorded intervals and up to 100 replies.
 For finished or blocked tasks the actor is whoever changed the state, when known.

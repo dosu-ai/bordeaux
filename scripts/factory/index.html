@@ -20,23 +20,75 @@
         <button data-view="tasks" aria-pressed="true">Timeline</button>
         <button data-view="feed" aria-pressed="false">Activity</button>
       </nav>
+      <div class="controls">
+        <label class="picker">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M2 4h12M4 8h8M6 12h4" />
+          </svg>
+          <select id="status" aria-label="Task status">
+            <option value="open">Open</option>
+          </select>
+        </label>
+        <button class="picker" id="windowButton" aria-haspopup="dialog" aria-controls="windowPicker">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="6.2" />
+            <path d="M8 4.5V8l2.5 1.5" />
+          </svg>
+          <span id="windowLabel">Last hour</span>
+        </button>
+      </div>
     </header>
     <div id="error" role="status" hidden></div>
-    <div class="toolbar">
-      <div id="filters" role="group" aria-label="Task status"></div>
-      <div class="range" role="group" aria-label="Time window">
-        <button data-hours="1" aria-pressed="true" aria-label="Last hour">1h</button>
-        <button data-hours="6" aria-pressed="false" aria-label="Last 6 hours">6h</button>
-        <button data-hours="24" aria-pressed="false" aria-label="Last 24 hours">24h</button>
-        <button data-hours="168" aria-pressed="false" aria-label="Last 7 days">7d</button>
-      </div>
-    </div>
+    <dialog id="windowPicker" aria-labelledby="windowTitle">
+      <form id="windowForm">
+        <h2 id="windowTitle">Time window</h2>
+        <div class="presets" role="group" aria-label="Quick ranges">
+          <button type="button" data-minutes="60">1h</button>
+          <button type="button" data-minutes="360">6h</button>
+          <button type="button" data-minutes="1440">24h</button>
+          <button type="button" data-minutes="10080">7d</button>
+        </div>
+        <div class="duration">
+          <label for="amount">Last</label>
+          <input id="amount" type="number" inputmode="numeric" min="1" step="1" required />
+          <label class="picker">
+            <select id="unit" aria-label="Time unit">
+              <option value="1" data-unit="minute">minutes</option>
+              <option value="60" data-unit="hour">hours</option>
+              <option value="1440" data-unit="day">days</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button id="cancel" type="button">Cancel</button>
+          <button id="apply" type="submit">Apply</button>
+        </div>
+      </form>
+    </dialog>
     <section id="tasks" aria-label="Task timeline">
       <div id="ruler"></div>
       <div id="lanes"><p class="empty">Loading tasks…</p></div>
     </section>
     <section id="feed" aria-label="Activity" hidden></section>
-    <dialog aria-labelledby="threadId">
+    <dialog id="thread" aria-labelledby="threadId">
       <div class="toolbar">
         <h2 id="threadId"></h2>
         <button id="close" aria-label="Close thread">
