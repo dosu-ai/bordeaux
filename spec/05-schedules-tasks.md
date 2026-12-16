@@ -81,9 +81,9 @@ plus who set `for` and `needs` last (`assigner`, `needsSetter`), each with the m
 was true at. Views drop the token hash, and show those two as `assignedBy` and `needsBy`
 (`{ actor, principal, profile }`, as a message's `by`). `assignedBy` names who set `for` to what it
 is, `null` included: the maker of a task made for anyone, and whoever put it back in the pool
-(since 0.86.0). `needsBy` is `null` while it waits for nothing. Both are `null` where nothing says
-who: a task whose message changed in a fold from before 0.79.0, which kept neither, and one made
-for anyone or put back in the pool before 0.86.0.
+(since 0.86.0). `needsBy` is `null` while it waits for nothing. Both are `null` on a task whose
+message changed in a fold from before 0.79.0, which kept neither. `assignedBy` alone is `null` on
+a task made for anyone or put back in the pool before 0.86.0.
 Upstream's folds keep them (vendored), so bordeaux writes nothing new for them. Event views also
 drop `along`.
 
