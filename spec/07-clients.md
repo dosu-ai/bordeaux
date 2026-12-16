@@ -274,9 +274,9 @@ The window ends at the current time. Timeline shows tasks with activity in
 that window and claims still held. Each task has one bar in its current
 status color. It shows elapsed time from the first visible interval's start
 to the last visible interval's end, including pauses and blocked time.
-The label widens to fit the duration. The lower edge follows the time axis
-with a two-pixel minimum. A diamond marks the latest event when the row has
-no known interval. Activity includes only events in the window.
+The duration sits inside the bar. Short bars widen around the midpoint of
+the interval and stay within the window. A diamond marks the latest event
+when the row has no known interval. Activity includes only events in the window.
 Status counts reflect the distinct tasks in the current view. Choosing a
 longer window does not fetch older events.
 

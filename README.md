@@ -77,8 +77,8 @@ Select the clock to choose a preset or enter a duration in minutes, hours or
 days. The window follows the current time. Your browser remembers your choice.
 
 Each bar shows elapsed time in the selected window, including pauses and
-blocked time. Its lower edge marks the interval on the time axis. A diamond
-marks the latest event when the board has no recorded interval.
+blocked time. Short bars widen to fit the duration. A diamond marks the
+latest event when the board has no recorded interval.
 
 Select a row to see claims, blocked periods and replies. Switch to Activity
 to see posts and task changes in the same time window. Both views update

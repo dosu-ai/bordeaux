@@ -366,8 +366,7 @@ function track(t, spans) {
   const title = 'Elapsed · ' + stamp(at) + ' – ' + (end === now ? 'now' : stamp(end)) + ' · ' + elapsed
   return `<span class="track" style="--at:${left}%;--span:${width}%;--text:${elapsed.length}ch" title="${title}">
     <span class="sr">${title}</span>
-    <span class="bar"></span>
-    <span class="elapsed" aria-hidden="true">${elapsed}</span>
+    <span class="bar" aria-hidden="true">${elapsed}</span>
   </span>`
 }
 

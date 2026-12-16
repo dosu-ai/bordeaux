@@ -160,11 +160,11 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   const purple = await completed.locator('.state').evaluate((el) => getComputedStyle(el).color)
   const bar = completed.locator('.bar')
   assert.equal(await bar.count(), 1)
-  assert.equal(await completed.locator('.elapsed').evaluate((el) => getComputedStyle(el).backgroundColor), purple)
-  assert.equal(await completed.locator('.elapsed').innerText(), '10m 0s')
-  assert.equal(await page.locator('#task-5 .elapsed').innerText(), '57s')
-  assert.equal(await lane.locator('.elapsed').innerText(), '1h 0m')
-  assert.equal(await page.locator('#task-9 .elapsed').innerText(), '5m 0s')
+  assert.equal(await bar.evaluate((el) => getComputedStyle(el).backgroundColor), purple)
+  assert.equal(await bar.innerText(), '10m 0s')
+  assert.equal(await page.locator('#task-5 .bar').innerText(), '57s')
+  assert.equal(await lane.locator('.bar').innerText(), '1h 0m')
+  assert.equal(await page.locator('#task-9 .bar').innerText(), '5m 0s')
   assert.equal(await page.locator('#task-3 .bar').count(), 0)
   assert.equal(await page.locator('#task-3 .point').count(), 1)
   assert.equal(await page.locator('#task-4').count(), 0)
@@ -177,18 +177,28 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
     assert.equal(await page.isVisible('#feed'), false)
     const track = await completed.locator('.track').boundingBox()
     const span = await bar.boundingBox()
-    assert.ok(Math.abs(span.width - track.width / 6) < 1)
-    assert.ok(Math.abs(span.x - track.x - (2 * track.width) / 3) < 1)
-    const short = await page.locator('#task-5 .bar').boundingBox()
-    assert.ok(Math.abs(short.width - (track.width * 57) / 3600) < 1)
+    assert.ok(Math.abs(span.x + span.width / 2 - (track.x + track.width * 0.75)) < 1)
+    if (width >= 1280) assert.ok(Math.abs(span.width - track.width / 6) < 1)
     for (const id of ['1', '2', '5', '9']) {
-      const row = page.locator('#task-' + id)
-      const bounds = await row.locator('.track').boundingBox()
-      const label = await row.locator('.elapsed').boundingBox()
-      const edge = await row.locator('.bar').boundingBox()
-      assert.ok(label.width > 0 && label.x >= bounds.x && label.x + label.width <= bounds.x + bounds.width)
-      assert.ok(label.x <= edge.x + 1 && label.x + label.width >= edge.x + edge.width - 1)
-      assert.ok(label.y + label.height >= edge.y)
+      const row = page.locator('#task-' + id + ' .track')
+      assert.equal(await row.locator(':scope > :visible:not(.sr)').count(), 1)
+      const fits = await row.locator('.bar').evaluate((el) => {
+        const track = el.parentElement.getBoundingClientRect()
+        const bar = el.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const text = range.getBoundingClientRect()
+        return (
+          bar.left >= track.left &&
+          bar.right <= track.right &&
+          text.width > 0 &&
+          text.left >= bar.left &&
+          text.right <= bar.right &&
+          text.top >= bar.top &&
+          text.bottom <= bar.bottom
+        )
+      })
+      assert.ok(fits)
     }
   }
   for (const id of ['5', '9', '9']) {
@@ -247,7 +257,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   await page.fill('#amount', '1')
   await page.click('#apply')
   assert.equal(await page.locator('.lane').count(), 1)
-  assert.equal(await page.locator('#task-9 .elapsed').textContent(), '1m 0s')
+  assert.equal(await page.locator('#task-9 .bar').textContent(), '1m 0s')
   await page.click('button[data-view="feed"]')
   assert.equal(await open.locator('.count').textContent(), '0')
   assert.equal(await page.locator('.event').count(), 0)

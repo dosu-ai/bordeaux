@@ -682,34 +682,23 @@ section,
   box-shadow: 1px 0 color-mix(in srgb, var(--ink) 42%, var(--paper));
   overflow: hidden;
 }
-.elapsed,
 .bar,
 .point {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
 }
-/* Only the label can grow beyond the measured interval. */
-.elapsed {
+.bar {
   --width: max(var(--span), var(--text) + 14px);
   width: var(--width);
   left: clamp(0px, var(--at) + (var(--span) - var(--width)) / 2, 100% - var(--width));
   height: 22px;
-  margin-top: -2px;
   border-radius: 4px;
   text-align: center;
   font: 600 13px/22px var(--number);
   white-space: nowrap;
   background: var(--c);
   color: var(--paper);
-}
-.bar {
-  left: min(var(--at), 100% - 2px);
-  width: max(2px, var(--span));
-  margin-top: 11px;
-  height: 6px;
-  border-radius: 0 0 2px 2px;
-  background: color-mix(in srgb, var(--c) 65%, var(--paper));
 }
 .point {
   width: 8px;
