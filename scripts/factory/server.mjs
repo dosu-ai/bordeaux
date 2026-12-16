@@ -3,10 +3,24 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 
+function fail(message) {
+  console.error(message)
+  process.exit(1)
+}
+
 // Always use the board named on this command line, even in a shell set up for another one.
 delete process.env.BOARD_NAME
 const login = process.argv[2] === 'login'
-const board = new URL(process.argv[login ? 3 : 2] ?? 'https://dosu-ai.board.dosu.ai')
+const input = process.argv[login ? 3 : 2]
+if (!input || process.argv.length > (login ? 4 : 3)) {
+  fail('Usage: pnpm factory [login] <board-url>')
+}
+let board
+try {
+  board = new URL(input)
+} catch {
+  fail('Pass an HTTPS board URL or a local dev board.')
+}
 const local = ['127.0.0.1', 'localhost'].includes(board.hostname)
 if (
   !(board.protocol === 'https:' || (local && board.protocol === 'http:')) ||
@@ -16,7 +30,7 @@ if (
   board.hash ||
   !/^\/(b\/[a-z0-9_-]+\/?)?$/.test(board.pathname)
 ) {
-  throw new Error('Pass an HTTPS board URL or a local dev board.')
+  fail('Pass an HTTPS board URL or a local dev board.')
 }
 const base = board.href.replace(/\/$/, '')
 const cli = 'packages/bordeaux/src/cli/bdx.ts'
@@ -27,11 +41,27 @@ const assets = new Map([
   ['/factory.css', ['factory.css', 'text/css']],
 ])
 
+const TOKEN_AUTH_EXIT = 10
+const TOKEN_FORBIDDEN_EXIT = 11
+
 // bdx may rotate the saved refresh token. Share a single lookup across concurrent reads.
 let lookup
 function token() {
-  lookup ??= promisify(execFile)(process.execPath, [cli, 'token', '--url', base], { timeout: 15000 })
-    .then(({ stdout }) => stdout.trim())
+  lookup ??= promisify(execFile)(process.execPath, [cli, 'token', '--url', base], {
+    env: { ...process.env, BORDEAUX_TOKEN_EXIT_CODES: '1' },
+    timeout: 15000,
+  })
+    .then(
+      ({ stdout }) => {
+        const bearer = stdout.trim()
+        if (!bearer) throw new Error('Token lookup failed', { cause: 401 })
+        return bearer
+      },
+      (error) => {
+        const status = error?.code === TOKEN_AUTH_EXIT ? 401 : error?.code === TOKEN_FORBIDDEN_EXIT ? 403 : 502
+        throw new Error('Token lookup failed', { cause: status })
+      },
+    )
     .finally(() => {
       lookup = undefined
     })
@@ -64,7 +94,13 @@ const server = createServer(async (request, response) => {
 
   const { url, headers } = request
   const host = '127.0.0.1:' + server.address().port
-  if (headers.host !== host || (headers.origin && headers.origin !== 'http://' + host)) return send(403, 'Forbidden')
+  if (headers.origin && headers.origin !== 'http://' + host) return send(403, 'Forbidden')
+  if (headers.host !== host) {
+    const hint = /^localhost(?::[0-9]+)?$/i.test(headers.host ?? '')
+      ? 'Open Factory at http://' + host + '.'
+      : 'Forbidden'
+    return send(403, hint)
+  }
   if (request.method !== 'GET') return send(405, 'GET only')
   try {
     const asset = assets.get(url)
@@ -74,11 +110,16 @@ const server = createServer(async (request, response) => {
     }
     const after = /^\/changes\/([0-9]{1,16})$/.exec(url)?.[1]
     if (!after && url !== '/snapshot' && !/^\/messages\/[0-9]+$/.test(url)) return send(404, 'Unknown route')
-    const bearer = await token().catch(() => null)
-    if (!bearer) return send(401, 'Run pnpm factory login ' + base + ' to sign in.')
+    const bearer = await token()
     if (after) {
-      const page = await read('/events?after=' + after + '&wait=10&all=true', bearer)
-      const changed = page.events.some((e) => e.type.startsWith('task.') || e.type.startsWith('message.'))
+      const page = await read('/events?after=' + after + '&wait=10', bearer)
+      const changed = page.events.some(
+        (e) =>
+          (e.type.startsWith('task.') && e.type !== 'task.renewed') ||
+          e.type === 'message.posted' ||
+          e.type === 'message.edited' ||
+          e.type === 'message.deleted',
+      )
       return send(200, JSON.stringify({ cursor: page.cursor, changed }), 'application/json')
     }
     if (url === '/snapshot') {
@@ -110,8 +151,13 @@ const server = createServer(async (request, response) => {
         'application/json',
       )
     }
-    const { message, replies } = await read(url + '?limit=100', bearer)
-    return send(200, JSON.stringify({ message, replies }), 'application/json')
+    try {
+      const { message, replies } = await read(url + '?limit=100', bearer)
+      return send(200, JSON.stringify({ message, replies }), 'application/json')
+    } catch (error) {
+      if (error.cause === 404) return send(404, 'Message not found.')
+      throw error
+    }
   } catch (error) {
     if (error.cause === 401) return send(401, 'Run pnpm factory login ' + base + ' to sign in.')
     if (error.cause === 403) return send(403, 'This sign-in cannot read the requested board data.')
@@ -119,7 +165,21 @@ const server = createServer(async (request, response) => {
   }
 })
 
-server.listen(Number(process.env.FACTORY_PORT ?? 8791), '127.0.0.1', () => {
+const rawPort = process.env.FACTORY_PORT
+let port = 8791
+if (rawPort !== undefined) {
+  if (!/^(0|[1-9][0-9]{0,4})$/.test(rawPort) || Number(rawPort) > 65535) {
+    fail('FACTORY_PORT must be a port number between 0 and 65535.')
+  }
+  port = Number(rawPort)
+}
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    fail('Port ' + port + ' is already in use. Set FACTORY_PORT to another port.')
+  }
+  fail('Could not start Factory on 127.0.0.1:' + port + '.')
+})
+server.listen(port, '127.0.0.1', () => {
   console.log('Factory  http://127.0.0.1:' + server.address().port)
   console.log('Board    ' + base)
 })

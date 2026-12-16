@@ -117,23 +117,39 @@ function boardUrl(args: string[]): string | null {
  * another's), renewing the sign-in when the one kept is close to running out.
  */
 /** How a token is fetched: `force` renews it however long it has left, `early` is how much it must have left, `deployment` is whose sign-in, when `url` isn't a board's. */
-type TokenOptions = { force?: boolean; early?: number; deployment?: string }
+type TokenOptions = { force?: boolean; early?: number; deployment?: string; exitCodes?: boolean }
+type TokenFailure = 'auth' | 'forbidden' | 'transient'
+/** Internal exit statuses for `bdx token` when BORDEAUX_TOKEN_EXIT_CODES=1, separating auth errors from transient refresh failures. */
+const TOKEN_EXIT: Record<TokenFailure, number> = { auth: 10, forbidden: 11, transient: 12 }
 
 async function accessToken(url: string, options: TokenOptions = {}): Promise<string> {
   const found = await tokenOrWhy(url, options)
-  return 'token' in found ? found.token : fail(found.why)
+  return 'token' in found ? found.token : fail(found.why, options.exitCodes ? TOKEN_EXIT[found.kind] : 1)
 }
 
 /** `accessToken`, saying why there's none instead of exiting: what `bdx doctor` reports. */
-async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string }> {
+async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string; kind: TokenFailure }> {
   const store = load()
   const saved = store.boards[deployment]
-  if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}` }
+  if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}`, kind: 'auth' }
   const kept = saved.tokens?.[url]
-  if (!force && kept && Date.parse(kept.expires_at) - Date.now() > early) return { token: kept.access_token }
-  const renewed = await post(`${deployment}/auth/token`, { grant_type: 'refresh_token', refresh_token: saved.refresh_token, ...(url !== deployment ? { audience: url } : {}) })
-  if (renewed.status !== 200) return { why: String((renewed.json as { error_description?: string }).error_description ?? `your sign-in to ${deployment} has ended: run bdx login ${deployment}`) }
-  const issued = renewed.json as { access_token: string; refresh_token: string; expires_at: string }
+  if (!force && kept && typeof kept.access_token === 'string' && kept.access_token && Date.parse(kept.expires_at) - Date.now() > early) return { token: kept.access_token }
+  if (!saved.refresh_token) return { why: `your sign-in to ${deployment} has ended: run bdx login ${deployment}`, kind: 'auth' }
+  let renewed: { status: number; json: Record<string, unknown> }
+  try {
+    renewed = await post(`${deployment}/auth/token`, { grant_type: 'refresh_token', refresh_token: saved.refresh_token, ...(url !== deployment ? { audience: url } : {}) })
+  } catch (error) {
+    return { why: `${deployment} doesn't answer: ${(error as Error).message}`, kind: 'transient' }
+  }
+  if (renewed.status !== 200) {
+    const kind: TokenFailure = renewed.status === 400 || renewed.status === 401 ? 'auth' : renewed.status === 403 ? 'forbidden' : 'transient'
+    const fallback = kind === 'transient' ? `${deployment} couldn't refresh your sign-in (${renewed.status})` : `your sign-in to ${deployment} has ended: run bdx login ${deployment}`
+    return { why: String((renewed.json as { error_description?: string }).error_description ?? fallback), kind }
+  }
+  const issued = renewed.json as { access_token?: unknown; refresh_token?: unknown; expires_at?: unknown }
+  if (typeof issued.access_token !== 'string' || !issued.access_token || typeof issued.refresh_token !== 'string' || !issued.refresh_token || typeof issued.expires_at !== 'string') {
+    return { why: `${deployment} returned an invalid token response`, kind: 'transient' }
+  }
   store.boards[deployment] = { ...saved, refresh_token: issued.refresh_token, tokens: { ...saved.tokens, [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
   save(store)
   return { token: issued.access_token }
@@ -679,11 +695,12 @@ async function main(argv: string[]) {
   }
   if (word === 'token') {
     const force = argv.includes('--fresh')
+    const exitCodes = process.env.BORDEAUX_TOKEN_EXIT_CODES === '1'
     // --mcp: a token for the team's MCP server, which no board takes (spec 10).
     if (argv.includes('--mcp')) {
-      const deployment = deploymentUrl(argv) ?? fail('no board: run bdx login <url>')
-      process.stdout.write(`${await accessToken(`${deployment}/mcp`, { force, early: MCP_EARLY_MS, deployment })}\n`)
-    } else process.stdout.write(`${await accessToken(boardUrl(argv) ?? fail('no board: run bdx login <url>'), { force })}\n`)
+      const deployment = deploymentUrl(argv) ?? fail('no board: run bdx login <url>', exitCodes ? TOKEN_EXIT.auth : 1)
+      process.stdout.write(`${await accessToken(`${deployment}/mcp`, { force, early: MCP_EARLY_MS, deployment, exitCodes })}\n`)
+    } else process.stdout.write(`${await accessToken(boardUrl(argv) ?? fail('no board: run bdx login <url>', exitCodes ? TOKEN_EXIT.auth : 1), { force, exitCodes })}\n`)
     return
   }
   // Upstream sends these to Vercel's API; a bordeaux deployment keeps its team's boards itself.
