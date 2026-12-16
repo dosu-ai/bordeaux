@@ -1,10 +1,12 @@
 packages:
   - packages/*
 
-# Dependencies whose install scripts run: pnpm 11 reads allowBuilds, pnpm 10 onlyBuiltDependencies.
+# Dependencies whose install scripts run.
 allowBuilds:
   esbuild: true
   workerd: true
-onlyBuiltDependencies:
-  - esbuild
-  - workerd
+
+# pnpm holds back packages published within the last day. The daily upstream check moves to a
+# new @vercel/board the day it's out, and its changes are reviewed and vendored by hand.
+minimumReleaseAgeExclude:
+  - '@vercel/board'
