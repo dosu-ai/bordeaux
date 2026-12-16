@@ -252,8 +252,13 @@ while hidden and reads a fresh snapshot when visible again.
 
 The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
 with recent posts or replies. It keeps one row per task, with current claims first.
+Timeline and Activity share the status filter and time window. Both start on
+**Open**, which includes claimed, blocked, ready and waiting tasks. When a task
+finishes, it leaves Open. Select **All** to include completed, failed and
+canceled tasks.
+
 Factory opens the shortest window (1h, 6h, 24h or 7d) that includes a recorded
-claim. It defaults to 1h if none fit. Activity shares the window and status filter.
+claim on an open task. It defaults to 1h if none fit.
 
 Bars show claims and blocked periods recorded in the event window. A bar that
 starts before the window shows its full duration. A diamond marks the latest

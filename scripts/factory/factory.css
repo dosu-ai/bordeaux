@@ -677,12 +677,9 @@ dialog .toolbar {
   #ruler {
     padding-inline: 15px;
   }
-  #filters {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-  }
   #filters button {
-    padding-inline: 2px;
+    flex: 1 0 21%;
+    padding-inline: 4px;
     text-align: center;
     font-size: 12px;
   }

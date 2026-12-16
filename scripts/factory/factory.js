@@ -37,13 +37,17 @@ const main = document.querySelector('main')
 const base = new URL('.', document.currentScript.src)
 const dialog = document.querySelector('dialog')
 let tasks = []
-let filter = 'all'
+let filter = 'open'
 let selected
 let hours
 let now = Date.now()
 let opener
 let threadRequest = 0
-const visible = () => tasks.filter((t) => filter === 'all' || t.state === filter)
+const openStates = new Set(['claimed', 'blocked', 'ready', 'waiting'])
+function matching(status) {
+  if (status === 'all') return tasks
+  return tasks.filter((t) => (status === 'open' ? openStates.has(t.state) : t.state === status))
+}
 
 function age(at) {
   const minutes = Math.floor((now - at) / 60000)
@@ -224,17 +228,18 @@ function lane(t, spans) {
 function list() {
   update(
     'filters',
-    ['all', ...states]
+    ['open', ...states, 'all']
       .map((s) => {
-        const count = tasks.filter((t) => s === 'all' || t.state === s).length
-        if (!count && filter !== s && s !== 'all') return ''
+        const count = matching(s).length
+        if (!count && filter !== s && s !== 'open' && s !== 'all') return ''
         return `<button id="filter-${s}" data-filter="${s}" aria-pressed="${filter === s}">${cap(s)} <span>${count}</span></button>`
       })
       .join(''),
   )
+  const rows = matching(filter)
   if (!hours) {
     const recentClaim = Math.max(
-      ...tasks.flatMap((t) =>
+      ...rows.flatMap((t) =>
         intervals(t)
           .filter((s) => s.type === 'claimed')
           .map((s) => s.end),
@@ -243,14 +248,14 @@ function list() {
     selectWindow([1, 6, 24, 168].find((h) => recentClaim >= now - h * 3600000) ?? 1)
   }
   if (main.dataset.view === 'feed') {
-    activity()
+    activity(rows)
     return
   }
   scale()
   const recent = []
   const blockers = []
   const older = []
-  for (const t of visible()) {
+  for (const t of rows) {
     const spans = intervals(t).filter((s) => s.end > start())
     if (t.lastAt >= start() || t.state === 'claimed' || spans.some((s) => s.type === 'claimed' || s.at >= start())) {
       recent.push(lane(t, spans))
@@ -259,7 +264,9 @@ function list() {
   }
   update(
     'lanes',
-    (recent.join('') || '<p class="empty">No recent tasks in this window.</p>') +
+    (filter === 'open' && !rows.length
+      ? '<p class="empty">No open tasks. Select All to see past work.</p>'
+      : recent.join('') || '<p class="empty">No recent tasks in this window.</p>') +
       (blockers.length ? `<h3>Needs attention · ${blockers.length}</h3>${blockers.join('')}` : '') +
       (older.length
         ? `<details id="older"><summary id="older-toggle">Outside this window · ${older.length}</summary>${older.join('')}</details>`
@@ -267,8 +274,8 @@ function list() {
   )
 }
 
-function activity() {
-  const events = visible()
+function activity(rows) {
+  const events = rows
     .flatMap((t) => t.history.map((e) => ({ t, e })))
     .filter(({ e }) => Date.parse(e.createdAt) >= now - hours * 3600000 && e.type !== 'task.created')
     .sort((a, b) => Date.parse(b.e.createdAt) - Date.parse(a.e.createdAt) || Number(b.e.cursor) - Number(a.e.cursor))

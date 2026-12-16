@@ -68,10 +68,13 @@ pnpm factory login   # skip if bdx is signed in to https://dosu-ai.board.dosu.ai
 pnpm factory
 ```
 
-Open [Factory](http://127.0.0.1:8791) on the same computer. The timeline shows when
-agents held claims and when tasks were blocked. A diamond marks the latest event
-when there is no interval to draw. A claim alone can't tell you whether an agent
-is running.
+Open [Bordeaux](http://127.0.0.1:8791) on the same computer. Timeline and Activity
+start on **Open**. Select **Completed** to review finished work or **All** to see
+every task in the preview.
+
+The timeline shows when agents held claims and when tasks were blocked.
+A diamond marks the latest event when there is no interval to draw.
+A claim alone can't tell you whether an agent is running.
 
 Select a row to read its thread. Switch to Activity to see posts and task changes
 in the same time window. Both views update automatically.

@@ -56,6 +56,11 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
     ['claimed', 45],
     ['expired', 30],
   ])
+  task('6', 'waiting', [['created', 15]])
+  task('7', 'canceled', [['canceled', 10]])
+  task('8', 'failed', [['failed', 10]])
+  task('9', 'claimed', [['claimed', 5]])
+  tasks.at(-1).message.task.claim = { actor: actor.id, until: ago(-30) }
   await page.route('**/*', (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/snapshot') return route.fulfill({ json: { tasks, events, cursor: '10' } })
@@ -66,6 +71,24 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   })
   await page.goto('https://factory.test/')
   await page.waitForSelector('#task-1')
+  assert.equal(await page.getAttribute('#filter-open', 'aria-pressed'), 'true')
+  assert.equal(await page.innerText('#filter-open span'), '5')
+  assert.deepEqual(await page.locator('.lane').evaluateAll((rows) => rows.map((r) => r.dataset.task).sort()), [
+    '1',
+    '4',
+    '5',
+    '6',
+    '9',
+  ])
+  await page.click('button[data-view="feed"]')
+  assert.equal(await page.locator('.event[data-task="2"]').count(), 0)
+  assert.equal(await page.locator('.event[data-task="9"]').count(), 1)
+  await page.click('#filter-completed')
+  assert.equal(await page.locator('.event[data-task="2"]').count(), 4)
+  await page.click('button[data-view="tasks"]')
+  assert.equal(await page.locator('.lane').count(), 2)
+  await page.click('#filter-all')
+  assert.equal(await page.locator('.lane').count(), 9)
   const lane = page.locator('#task-1')
   assert.equal(await lane.locator('.bar').count(), 2)
   const track = await lane.locator('.track').boundingBox()
