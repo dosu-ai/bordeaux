@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/factory.css" />
   <script src="/factory.js" defer></script>
 
-  <main data-view="tasks">
+  <main data-view="tasks" aria-busy="true">
     <header>
       <div class="brand">
         <svg viewBox="0 0 26 30" width="23" height="27" fill="none" aria-hidden="true">
@@ -112,81 +112,6 @@
         </div>
       </form>
     </dialog>
-    <div id="pour" role="status">
-      <span class="sr">Loading Bordeaux…</span>
-      <svg viewBox="0 0 72 60" width="360" height="300" shape-rendering="crispEdges" aria-hidden="true">
-        <defs>
-          <clipPath id="inside">
-            <path d="M22 28H41V34H42V40H41V42H39V43H37V44H26V43H24V42H22V40H21V34H22Z" />
-          </clipPath>
-          <path id="glint" d="M2 0h1v2h2v1H3v2H2V3H0V2h2Z" />
-        </defs>
-        <g class="goblet" fill="var(--wine)">
-          <path opacity=".18" d="M18 55h27v1h3v1h-5v1H20v-1h-5v-1h3Z" />
-          <path d="M30 45h3v8h2v1h4v2H24v-2h4v-1h2Z" />
-          <path opacity=".12" clip-path="url(#inside)" d="M19 26h26v21H19Z" />
-          <path
-            fill-rule="evenodd"
-            d="M20 26H43V33H44V41H43V43H41V44H39V45H36V46H27V45H24V44H22V43H20V41H19V33H20Z
-            M22 28H41V34H42V40H41V42H39V43H37V44H26V43H24V42H22V40H21V34H22Z"
-          />
-          <g class="flow">
-            <path fill="#b61a4f" d="M37 19h3v2h-2v1h-2v1h-2v2h-1v2h-1v3h-1V44h-3V29h1v-3h1v-2h1v-2h2v-1h2v-1h2Z" />
-            <path fill="#ff6686" d="M37 19h2v1h-2v1h-2v1h-2v2h-1v2h-1v3h-1V44h-2V29h1v-3h1v-2h1v-2h2v-1h2v-1h2Z" />
-            <path class="flecks" fill="#ffd0dc" d="M29 27h1v2h-1Zm-1 5h1v3h-1Zm0 6h1v1h-1Z" />
-          </g>
-          <g clip-path="url(#inside)">
-            <g class="level">
-              <path fill="#be184c" d="M19 36h25v10H19Z" />
-              <g class="swirl">
-                <path fill="#fa4774" d="M14 35h7v-1h6v1h5v1h6v-1h10v5H37v1h-8v-1h-6v-1h-9Z" />
-                <path fill="#ff91af" d="M14 35h7v-1h6v1h5v1h6v-1h10v1H38v1h-6v-1h-5v-1h-6v1h-7Z" />
-              </g>
-              <path class="fizz" fill="#ffd9dc" d="M27 38h1v1h-1Zm4 2h1v1h-1Zm3-2h1v1h-1Z" />
-            </g>
-            <path fill="#710f3f" opacity=".55" d="M41 38h1v7H25v-2h10v-1h3v-1h2v-2h1Z" />
-          </g>
-          <path
-            fill="light-dark(#ff8aa4, #fff0ec)"
-            d="M22 26h7v1h-7ZM23 30h1v4h-1ZM22 35h2v4h-2ZM24 40h1v1h-1ZM30 47h1v5h-1ZM25 54h4v1h-4Z"
-          />
-          <g class="splashes" fill="#ff5a80">
-            <path d="M25 32h1v1h-1Zm8-1h2v1h-1v1h-1Zm3-2h1v1h-1Z" />
-          </g>
-        </g>
-        <g class="decanter">
-          <path
-            fill="light-dark(#361b36,#c5698e)"
-            d="M36 17h2v-1h2v-1h2v-1h2v-1h2v-3h1V8h2V7h2V6h2V5h2V4h2V3h2V2h4v1h1v2h1v2h1v2h1v2h1v3h-1v1h-2v1h-2v1h-2v1h-2v1h-2v1h-2v1h-6v-1h-3v1h-2v1h-2v1h-4v-1h-1v-2h-1Z"
-          />
-          <path
-            fill="#351731"
-            d="M40 16h3v-1h2v-1h2v-4h1V9h2V8h2V7h2V6h2V5h2V4h2V3h3v2h1v2h1v2h1v2h1v3h-2v1h-2v1h-2v1h-2v1h-2v1h-2v1h-6v-1h-3v1h-2v1h-2Z"
-          />
-          <path
-            fill="#773055"
-            d="M43 16h2v-1h3v-4h1v-1h2V9h2V8h2V7h2V6h2V5h2V4h1v2h1v1h-2v1h-2v1h-2v1h-2v1h-2v1h-2v1h-1v3h-2v1h-4Z"
-          />
-          <path fill="#f6a3b7" d="M48 11h1v-1h2v1h-2v2h-1Zm11-5h2V5h1v1h-1v1h-2Z" />
-          <path
-            fill="#ffd9ab"
-            d="M51 8h2V7h2V6h2V5h1v2h1v2h1v2h1v2h1v2h1v1h-2v1h-2v1h-2v1h-1v-1h-1v-2h-1v-2h-1v-2h-1v-2h-1Z"
-          />
-          <path fill="#fff0cd" d="M52 8h2V7h2V6h2v2h1v2h1v2h1v1h-2v1h-2v1h-2v-1h-1v-2h-1v-2h-1Z" />
-          <path fill="#ab1e50" d="M54 10h2v1h1v-1h2v3h-1v1h-1v1h-1v-1h-1v-1h-1Z" />
-          <path fill="#b31749" d="M36 17h2v-1h2v-1h2v-1h1v2h1v2h1v2h-1v1h-2v1h-2v1h-2v-1h-1v-2h-1Z" />
-          <path fill="#ff769a" d="M36 17h2v-1h2v-1h2v1h1v1h-2v1h-2v1h-3Z" />
-          <path fill="#661134" d="M36 18h1v2h1v1h1v1h-2v-2h-1Z" />
-          <path fill="#ffd49a" d="M42 14h1v2h1v2h1v2h-1v-2h-1v-2h-1Z" />
-        </g>
-        <g fill="var(--wine)">
-          <use class="shine" href="#glint" x="13" y="18" />
-          <use class="shine" href="#glint" x="50" y="38" />
-          <path class="shine" d="M9 32h1v1H9Zm13-18h1v1h-1Zm32 17h1v1h-1Z" />
-        </g>
-      </svg>
-      <p id="caption" aria-hidden="true">Decanting the backlog…</p>
-    </div>
     <section id="tasks" aria-label="Task timeline">
       <div id="ruler"></div>
       <div id="lanes"></div>

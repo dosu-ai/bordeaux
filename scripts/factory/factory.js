@@ -45,10 +45,11 @@ const stateLabel = (s) => '<span class="state ' + s + '">' + (shapes[s] ? icon(s
 const main = document.querySelector('main')
 const base = new URL('.', document.currentScript.src)
 const dialog = $('thread')
-let tasks = []
+let tasks
 let filter = 'open'
 let selected
-let minutes
+let minutes = 60
+let autoWindow = true
 const windowKey = 'bordeaux.window.' + base.pathname
 let now = Date.now()
 let opener
@@ -108,6 +109,7 @@ function summarize({ message, last, replies }, events) {
     showAuthor,
     history,
     message,
+    last,
     replies,
     lastAt,
     stateAt: !unclaimed && end && Date.parse(end.createdAt),
@@ -183,6 +185,7 @@ const unit = $('unit')
 const presets = [...picker.querySelectorAll('[data-minutes]')]
 
 function selectWindow(value) {
+  autoWindow = false
   minutes = value
   const days = minutes % 1440 === 0 && minutes > 1440
   const hours = minutes % 60 === 0
@@ -222,7 +225,7 @@ function validateRange() {
 }
 
 $('windowButton').addEventListener('click', () => {
-  const value = minutes ?? 60
+  const value = minutes
   unit.value = value > 1440 && value % 1440 === 0 ? '1440' : value % 60 === 0 ? '60' : '1'
   amount.value = value / Number(unit.value)
   validateRange()
@@ -253,21 +256,22 @@ for (const button of filters) {
 }
 
 function updateFilters(current) {
-  const counts = { all: current.length, open: 0, closed: 0 }
-  for (const task of current) {
+  const counts = { all: current?.length, open: 0, closed: 0 }
+  for (const task of current ?? []) {
     counts[task.state] = (counts[task.state] ?? 0) + 1
     counts[openStates.has(task.state) ? 'open' : 'closed']++
   }
+  const count = (value) => (current ? (counts[value] ?? 0) : '')
   for (const button of filters) {
     const value = button.dataset.filter
     button.setAttribute('aria-pressed', String(filter === value))
-    button.querySelector('.count').textContent = counts[value] ?? 0
+    button.querySelector('.count').textContent = count(value)
   }
   const specific = options.includes(filter)
   $('scopes').hidden = specific
   $('selection').hidden = $('clearStatus').hidden = !specific
   if (specific) {
-    update('selection', filterLabel(filter) + ' <span class="count">' + (counts[filter] ?? 0) + '</span>')
+    update('selection', filterLabel(filter) + ' <span class="count">' + count(filter) + '</span>')
   }
   filterButton.setAttribute(
     'aria-label',
@@ -395,7 +399,11 @@ function lane(t, spans) {
 }
 
 function list() {
-  if (!minutes) {
+  if (!tasks) {
+    updateFilters()
+    return scale()
+  }
+  if (autoWindow) {
     const recentClaim = Math.max(
       ...matching(tasks, 'open').flatMap((t) =>
         intervals(t)
@@ -460,28 +468,31 @@ async function read(path, signal) {
   return response.json()
 }
 
-const pour = $('pour')
-const captions = [
-  'Decanting the backlog…',
-  'Teaching flaky tests to commit…',
-  'Rebasing the office plants…',
-  'Mediating a merge conflict…',
-  'Pairing agents with tickets…',
-  'Letting the builds breathe…',
-  'Pruning the dependency tree…',
-  'Convincing CI it worked locally…',
-  'Sorting tickets by drama…',
-  'Estimating the estimates…',
-]
-let captionIndex = Math.floor(Math.random() * captions.length)
-function nextCaption() {
-  pour.querySelector('#caption').textContent = captions[captionIndex++ % captions.length]
-}
-nextCaption()
-pour.querySelector('#caption').addEventListener('animationiteration', nextCaption)
-
-function finishLoading() {
-  if (pour.parentElement === main) pour.remove()
+function showThread(task, message, replies) {
+  const info = task.reason || (task.state === 'claimed' ? 'Claim expires ' + stamp(task.message.task.claim.until) : '')
+  const timings = intervals(task)
+    .map((span) => '<li>' + spanTitle(span) + '</li>')
+    .join('')
+  const count =
+    (task.replies > 100 ? 'Latest 100 of ' : '') + task.replies + (task.replies === 1 ? ' reply' : ' replies')
+  const rows = replies
+    .reverse()
+    .filter((r) => !r.deleted)
+    .map((r) => {
+      const author = r.author?.handle ?? r.by.actor
+      return `<article><div class="by">${avatar(author)}<b>${escapeText(author)}</b>${time(Date.parse(r.createdAt))}</div><p>${escapeText(r.text)}</p></article>`
+    })
+  update(
+    'detail',
+    `<div class="thread ${task.state}">
+     ${stateLabel(task.state)}
+     <h2>${escapeText(message.text || 'Task #' + task.id)}</h2>
+     <p class="meta">${escapeText(message.channel)} · Posted by ${escapeText(message.author?.handle ?? message.by.actor)} · ${stamp(message.createdAt)}</p>
+     ${task.state === 'claimed' ? `<p>Claimed by ${escapeText(task.actor)}</p>` : ''}
+     ${info ? `<p class="reason">${escapeText(info)}</p>` : ''}
+     ${timings ? '<ul class="timings">' + timings + '</ul>' : ''}
+     <h3>${count}</h3>${rows.join('')}</div>`,
+  )
 }
 
 let detailController
@@ -491,14 +502,14 @@ async function thread(task) {
   detailController = new AbortController()
   $('threadId').textContent = 'Task #' + task.id
   const box = $('detail')
-  if (box.dataset.task !== task.id) {
+  const latest = task.last && !task.last.deleted && task.last.re === task.id ? [task.last] : []
+  const complete = task.replies === latest.length
+  if (box.dataset.task !== task.id || complete) {
+    showThread(task, task.message, latest)
+    if (box.dataset.task !== task.id) box.scrollTop = 0
     box.dataset.task = task.id
-    rendered.delete(box)
-    pour.querySelector('.sr').textContent = 'Loading thread…'
-    box.replaceChildren(pour)
-    nextCaption()
-    box.scrollTop = 0
   }
+  if (complete) return
   try {
     const { message, replies } = await read('messages/' + task.id, detailController.signal)
     if (current !== threadRequest) return
@@ -506,31 +517,7 @@ async function thread(task) {
       update('detail', 'This task is no longer available.')
       return
     }
-    const info =
-      task.reason || (task.state === 'claimed' ? 'Claim expires ' + stamp(task.message.task.claim.until) : '')
-    const timings = intervals(task)
-      .map((span) => '<li>' + spanTitle(span) + '</li>')
-      .join('')
-    const count =
-      (task.replies > 100 ? 'Latest 100 of ' : '') + task.replies + (task.replies === 1 ? ' reply' : ' replies')
-    const rows = replies
-      .reverse()
-      .filter((r) => !r.deleted)
-      .map((r) => {
-        const author = r.author?.handle ?? r.by.actor
-        return `<article><div class="by">${avatar(author)}<b>${escapeText(author)}</b>${time(Date.parse(r.createdAt))}</div><p>${escapeText(r.text)}</p></article>`
-      })
-    update(
-      'detail',
-      `<div class="thread ${task.state}">
-     ${stateLabel(task.state)}
-     <h2>${escapeText(message.text || 'Task #' + task.id)}</h2>
-     <p class="meta">${escapeText(message.channel)} · Posted by ${escapeText(message.author?.handle ?? message.by.actor)} · ${stamp(message.createdAt)}</p>
-     ${task.state === 'claimed' ? `<p>Claimed by ${escapeText(task.actor)}</p>` : ''}
-     ${info ? `<p class="reason">${escapeText(info)}</p>` : ''}
-     ${timings ? '<ul class="timings">' + timings + '</ul>' : ''}
-     <h3>${count}</h3>${rows.join('')}</div>`,
-    )
+    showThread(task, message, replies)
   } catch (error) {
     if (current !== threadRequest) return
     if ([401, 403, 404].includes(error.cause)) {
@@ -557,6 +544,7 @@ dialog.addEventListener('close', () => {
   threadRequest++
   detailController?.abort()
   delete $('detail').dataset.task
+  rendered.delete($('detail'))
   $('detail').replaceChildren()
   const trigger = $(opener)
   if (trigger) trigger.focus({ preventScroll: true })
@@ -634,12 +622,12 @@ async function follow(signal) {
       disconnected = false
       $('error').hidden = true
       render()
-      finishLoading()
+      main.removeAttribute('aria-busy')
     } catch (error) {
       if (signal.aborted) return
       cursor = undefined
       if ([401, 403].includes(error.cause)) {
-        finishLoading()
+        main.removeAttribute('aria-busy')
         tasks = []
         update('lanes', '')
         update('feed', '')
@@ -650,7 +638,7 @@ async function follow(signal) {
       } else if (!disconnected) {
         disconnected = true
         warning = setTimeout(() => {
-          finishLoading()
+          main.removeAttribute('aria-busy')
           $('error').textContent = 'Board disconnected. Retrying…'
           $('error').hidden = false
         }, 30000)
@@ -659,5 +647,6 @@ async function follow(signal) {
     }
   }
 }
+scale()
 document.addEventListener('visibilitychange', monitor)
 monitor()

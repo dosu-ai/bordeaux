@@ -63,6 +63,13 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   task('8', 'failed', [['failed', 10]])
   task('9', 'claimed', [['claimed', 5]])
   tasks.at(-1).message.task.claim = { actor: actor.id, until: ago(-30) }
+  const latest = { id: '11', re: '1', text: 'Latest reply', by: { actor: actor.id }, author: actor, createdAt: ago(65) }
+  const older = { ...latest, id: '10', text: 'Older reply', createdAt: ago(70) }
+  tasks[0].last = latest
+  tasks[0].replies = 2
+  tasks.at(-1).last = { ...latest, id: '12', re: '9' }
+  tasks.at(-1).replies = 1
+  const threadReads = []
   const snapshot = Promise.withResolvers()
   const thread = Promise.withResolvers()
   await page.route('**/*', async (route) => {
@@ -71,24 +78,26 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
       await snapshot.promise
       return route.fulfill({ json: { tasks, events, cursor: '10' } })
     }
-    if (path === '/messages/1') {
+    if (path.startsWith('/messages/')) {
+      threadReads.push(path)
+      if (path !== '/messages/1') return route.abort()
       await thread.promise
-      return route.fulfill({ json: { message: tasks[0].message, replies: [] } })
+      return route.fulfill({ json: { message: tasks[0].message, replies: [latest, older] } })
     }
     if (path.startsWith('/changes/')) return route.abort()
     const file = path === '/' ? 'index.html' : path.slice(1)
     return route.fulfill({ path: fileURLToPath(new URL(file, import.meta.url)) })
   })
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('https://factory.test/')
-  assert.ok(await page.isVisible('#pour'))
-  assert.ok(await page.locator('#pour svg').evaluate((svg) => svg.getAnimations({ subtree: true }).length > 0))
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  assert.equal(await page.locator('#pour').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
-  assert.ok(await page.isVisible('#caption'))
+  assert.ok(await page.isVisible('#ruler'))
+  assert.equal(await page.isVisible('#pour'), false)
+  assert.equal(await page.isVisible('.empty'), false)
+  await page.click('[data-filter="closed"]')
+  assert.equal(await page.getAttribute('[data-filter="closed"]', 'aria-pressed'), 'true')
+  assert.equal(await page.isVisible('#scopes .count'), false)
+  await page.click('[data-filter="open"]')
   snapshot.resolve()
   await page.waitForSelector('#task-1')
-  assert.equal(await page.isVisible('#pour'), false)
   const open = page.getByRole('button', { name: /^Open / })
   const closed = page.getByRole('button', { name: /^Closed / })
   const choices = page.locator('#statusChoices')
@@ -162,12 +171,20 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
       .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect()))
     assert.ok(first.right < second.left)
   }
+  for (const id of ['5', '9', '9']) {
+    await page.click('#task-' + id)
+    assert.equal(await page.innerText('.thread h3'), id === '5' ? '0 replies' : '1 reply')
+    if (id === '9') assert.equal(await page.innerText('.thread article p'), 'Latest reply')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#task-' + id + ':focus')
+  }
   await lane.click()
-  assert.ok(await page.isVisible('#detail #pour'))
-  thread.resolve()
-  await page.waitForSelector('.thread')
-  assert.equal(await page.isVisible('#pour'), false)
   assert.match(await page.innerText('.thread'), /Waiting on review/)
+  assert.deepEqual(await page.locator('.thread article p').allTextContents(), ['Latest reply'])
+  thread.resolve()
+  await page.waitForSelector('.thread article:nth-of-type(2)')
+  assert.deepEqual(threadReads, ['/messages/1'])
+  assert.deepEqual(await page.locator('.thread article p').allTextContents(), ['Older reply', 'Latest reply'])
   await page.keyboard.press('Escape')
   await page.waitForSelector('#task-1:focus')
   await choose('blocked')
@@ -178,7 +195,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   await page.click('button[data-view="feed"]')
   assert.equal(await page.isVisible('#tasks'), false)
   assert.equal(await page.locator('.event[data-task="2"]').count(), 0)
-  assert.equal(await page.locator('.event[data-task="1"]').count(), 3)
+  assert.equal(await page.locator('.event[data-task="1"]').count(), 4)
   await page.click('#windowButton')
   await page.fill('#amount', '0')
   await page.click('#apply')

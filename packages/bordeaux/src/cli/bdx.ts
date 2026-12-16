@@ -5,7 +5,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createApp } from '@vercel/board/cli'
 import type { Collected, DeadLetter, Health as BoardHealth } from '../engine/engine.ts'
 import type { Redacted, Redaction } from '../engine/redact.ts'
 import type { Doctor, Everywhere } from '../worker/admin.ts'
@@ -702,6 +701,7 @@ async function main(argv: string[]) {
   // `sync add|rm|list|link` are a hosted team's rows; `sync <id>` is upstream's.
   if (word === 'sync' && SYNC_ACTIONS.has(given ?? '')) return syncRows(deploymentUrl(argv) ?? fail('no board: run bdx login <url>'), argv)
 
+  const { createApp } = await import('@vercel/board/cli')
   const app = createApp({ appName: 'bdx' })
   if (word === undefined || word === 'help' || argv.includes('--help') || argv.includes('-h')) {
     process.exitCode = await help(app, argv)

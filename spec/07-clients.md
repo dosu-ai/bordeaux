@@ -250,10 +250,11 @@ first response covers changes that arrive during the task reads. The page waits 
 snapshot. The page also checks for expired leases after each wait. It stops waiting
 while hidden and reads a fresh snapshot when visible again.
 
-A glass fills while the first snapshot or a new thread loads. Captions rotate
-once per pour. With reduced motion enabled, the glass and caption stay still.
-The page shows data as soon as it arrives. Background reads keep the current
-view in place.
+The timeline ruler and controls appear before the first snapshot arrives.
+The page shows task rows and counts as soon as it receives them. Opening a
+thread shows the task and its latest reply from the snapshot. The page fetches
+the thread only when the snapshot lacks replies. Background reads keep the
+current view in place.
 
 The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
 with recent posts or replies. It keeps one row per task, with current claims first.
