@@ -1183,7 +1183,15 @@ document.addEventListener('click', (e) => {
   }
 })
 
+const AUTH_RETRY_MIN = 3000
+const AUTH_RETRY_MAX = 60000
 let controller, warning, authRetry
+let authDelay = AUTH_RETRY_MIN
+function nextAuthDelay() {
+  const delay = authDelay
+  authDelay = Math.min(AUTH_RETRY_MAX, authDelay * 2)
+  return delay
+}
 function clearForAuth(error, fromFollow = false) {
   initialLoading = false
   hideLoader()
@@ -1217,10 +1225,12 @@ function clearForAuth(error, fromFollow = false) {
   scale()
   $('error').textContent = error.message || 'Sign-in required.'
   $('error').hidden = false
+  const delay = nextAuthDelay()
   if (!fromFollow) {
     controller?.abort()
-    authRetry = setTimeout(monitor, 3000)
+    authRetry = setTimeout(monitor, delay)
   }
+  return delay
 }
 
 function monitor() {
@@ -1281,14 +1291,17 @@ async function follow(signal) {
       hideLoader()
       clearTimeout(warning)
       disconnected = false
+      authDelay = AUTH_RETRY_MIN
       $('error').hidden = true
       render()
       main.removeAttribute('aria-busy')
     } catch (error) {
       if (signal.aborted) return
       cursor = undefined
+      let delay = 3000
       if ([401, 403].includes(error.cause)) {
-        clearForAuth(error, true)
+        disconnected = false
+        delay = clearForAuth(error, true)
       } else if (!disconnected) {
         disconnected = true
         warning = setTimeout(() => {
@@ -1297,7 +1310,7 @@ async function follow(signal) {
           $('error').hidden = false
         }, 30000)
       }
-      await wait(3000, signal)
+      await wait(delay, signal)
     }
   }
 }

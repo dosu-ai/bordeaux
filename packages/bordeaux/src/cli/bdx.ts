@@ -58,7 +58,7 @@ function save(store: Store) {
 const clean = (url: string) => url.replace(/\/+$/, '')
 
 async function post(url: string, body: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
-  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const response = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   return { status: response.status, json: (await response.json().catch(() => ({}))) as Record<string, unknown> }
 }
 
@@ -127,32 +127,99 @@ async function accessToken(url: string, options: TokenOptions = {}): Promise<str
   return 'token' in found ? found.token : fail(found.why, options.exitCodes ? TOKEN_EXIT[found.kind] : 1)
 }
 
-/** `accessToken`, saying why there's none instead of exiting: what `bdx doctor` reports. */
-async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string; kind: TokenFailure }> {
-  const store = load()
-  const saved = store.boards[deployment]
-  if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}`, kind: 'auth' }
-  const kept = saved.tokens?.[url]
-  if (!force && kept && typeof kept.access_token === 'string' && kept.access_token && Date.parse(kept.expires_at) - Date.now() > early) return { token: kept.access_token }
-  if (!saved.refresh_token) return { why: `your sign-in to ${deployment} has ended: run bdx login ${deployment}`, kind: 'auth' }
+// A concurrent refresh can spend the old token before it saves the new one.
+const REFRESH_RACE_WAITS_MS = [25, 50, 100, 150, 200]
+
+function usableToken(saved: Saved | undefined, url: string, early: number): string | null {
+  const kept = saved?.tokens?.[url]
+  if (!kept || typeof kept.access_token !== 'string' || !kept.access_token) return null
+  const expiresAt = Date.parse(kept.expires_at)
+  if (!Number.isFinite(expiresAt) || expiresAt - Date.now() <= Math.max(0, early)) return null
+  return kept.access_token
+}
+
+function refreshFailure(deployment: string, renewed: { status: number; json: Record<string, unknown> }): { why: string; kind: TokenFailure } {
+  const kind: TokenFailure = renewed.status === 400 || renewed.status === 401 ? 'auth' : renewed.status === 403 ? 'forbidden' : 'transient'
+  const fallback = kind === 'transient' ? `${deployment} couldn't refresh your sign-in (${renewed.status})` : `your sign-in to ${deployment} has ended: run bdx login ${deployment}`
+  return { why: String((renewed.json as { error_description?: string }).error_description ?? fallback), kind }
+}
+
+type IssuedToken = { access_token: string; refresh_token: string; expires_at: string }
+
+async function requestRefresh(
+  deployment: string,
+  url: string,
+  refreshToken: string,
+): Promise<{ ok: true; issued: IssuedToken } | { ok: false; invalidGrant: boolean; failure: { why: string; kind: TokenFailure } }> {
   let renewed: { status: number; json: Record<string, unknown> }
   try {
-    renewed = await post(`${deployment}/auth/token`, { grant_type: 'refresh_token', refresh_token: saved.refresh_token, ...(url !== deployment ? { audience: url } : {}) })
+    renewed = await post(`${deployment}/auth/token`, { grant_type: 'refresh_token', refresh_token: refreshToken, ...(url !== deployment ? { audience: url } : {}) })
   } catch (error) {
-    return { why: `${deployment} doesn't answer: ${(error as Error).message}`, kind: 'transient' }
+    return { ok: false, invalidGrant: false, failure: { why: `${deployment} doesn't answer: ${(error as Error).message}`, kind: 'transient' } }
   }
   if (renewed.status !== 200) {
-    const kind: TokenFailure = renewed.status === 400 || renewed.status === 401 ? 'auth' : renewed.status === 403 ? 'forbidden' : 'transient'
-    const fallback = kind === 'transient' ? `${deployment} couldn't refresh your sign-in (${renewed.status})` : `your sign-in to ${deployment} has ended: run bdx login ${deployment}`
-    return { why: String((renewed.json as { error_description?: string }).error_description ?? fallback), kind }
+    return {
+      ok: false,
+      invalidGrant: (renewed.status === 400 || renewed.status === 401) && renewed.json.error === 'invalid_grant',
+      failure: refreshFailure(deployment, renewed),
+    }
   }
   const issued = renewed.json as { access_token?: unknown; refresh_token?: unknown; expires_at?: unknown }
-  if (typeof issued.access_token !== 'string' || !issued.access_token || typeof issued.refresh_token !== 'string' || !issued.refresh_token || typeof issued.expires_at !== 'string') {
-    return { why: `${deployment} returned an invalid token response`, kind: 'transient' }
+  if (typeof issued.access_token !== 'string' || !issued.access_token || typeof issued.refresh_token !== 'string' || !issued.refresh_token || typeof issued.expires_at !== 'string' || !(Date.parse(issued.expires_at) > Date.now())) {
+    return { ok: false, invalidGrant: false, failure: { why: `${deployment} returned an invalid token response`, kind: 'transient' } }
   }
-  store.boards[deployment] = { ...saved, refresh_token: issued.refresh_token, tokens: { ...saved.tokens, [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
-  save(store)
+  return { ok: true, issued: { access_token: issued.access_token, refresh_token: issued.refresh_token, expires_at: issued.expires_at } }
+}
+
+/** Saves a rotated token only if the store still holds the sign-in this refresh started from. */
+function saveRenewed(deployment: string, url: string, expectedRefreshToken: string, expectedLogin: string | undefined, issued: IssuedToken) {
+  const latestStore = load()
+  const latest = latestStore.boards?.[deployment]
+  if (!latest || latest.refresh_token !== expectedRefreshToken || latest.login !== expectedLogin) {
+    return { why: 'sign-in changed during refresh', kind: 'auth' as const }
+  }
+  latestStore.boards[deployment] = { ...latest, refresh_token: issued.refresh_token, tokens: { ...latest.tokens, [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
+  save(latestStore)
   return { token: issued.access_token }
+}
+
+async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deployment = deploymentOf(url) }: TokenOptions = {}): Promise<{ token: string } | { why: string; kind: TokenFailure }> {
+  const store = load()
+  const saved = store.boards?.[deployment]
+  if (!saved) return { why: `you aren't signed in to ${deployment}: run bdx login ${deployment}`, kind: 'auth' }
+  const initialKept = saved.tokens?.[url]?.access_token
+  const usable = usableToken(saved, url, early)
+  if (!force && usable) return { token: usable }
+  if (!saved.refresh_token) return { why: `your sign-in to ${deployment} has ended: run bdx login ${deployment}`, kind: 'auth' }
+
+  const first = await requestRefresh(deployment, url, saved.refresh_token)
+  if (first.ok) return saveRenewed(deployment, url, saved.refresh_token, saved.login, first.issued)
+  if (!first.invalidGrant) return first.failure
+
+  // Another process may have already rotated this single-use refresh token, or be about to save it.
+  let nextSaved: Saved | undefined
+  for (let attempt = 0; attempt <= REFRESH_RACE_WAITS_MS.length; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, REFRESH_RACE_WAITS_MS[attempt - 1]))
+    const latest = load().boards?.[deployment]
+    if (!latest || latest.login !== saved.login) return first.failure
+    const latestUsable = usableToken(latest, url, early)
+    if (latestUsable && (!force || latestUsable !== initialKept)) return { token: latestUsable }
+    if (typeof latest.refresh_token === 'string' && latest.refresh_token && latest.refresh_token !== saved.refresh_token) {
+      nextSaved = latest
+      break
+    }
+  }
+  if (!nextSaved) return first.failure
+
+  const second = await requestRefresh(deployment, url, nextSaved.refresh_token)
+  if (second.ok) return saveRenewed(deployment, url, nextSaved.refresh_token, nextSaved.login, second.issued)
+  if (second.invalidGrant) {
+    const latest = load().boards?.[deployment]
+    if (!latest || latest.login !== saved.login) return second.failure
+    const latestUsable = usableToken(latest, url, early)
+    if (latestUsable && (!force || latestUsable !== initialKept)) return { token: latestUsable }
+  }
+  return second.failure
 }
 
 /** A request to the deployment's admin routes as you, with your default board's token (spec 07). */

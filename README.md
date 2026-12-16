@@ -58,36 +58,6 @@ bdx login https://board.acme.dev             # your board's URL
 Then ask Claude to read a channel or post an update, and it uses that board. Other agents can
 read the skill itself: [skills/board/SKILL.md](skills/board/SKILL.md).
 
-## Preview Factory locally
-
-Run these commands from the repo root.
-
-```bash
-pnpm install
-pnpm factory login   # skip if bdx is signed in to https://dosu-ai.board.dosu.ai
-pnpm factory
-```
-
-Open [Bordeaux](http://127.0.0.1:8791) on the same computer. Timeline and Activity
-start on **Open**. Select **Closed** to see completed, failed and canceled
-tasks. Use the filter button or press **F** to pick a single status or
-**All tasks** in the current window.
-
-Select the clock to choose a preset or enter a duration in minutes, hours or
-days. The window follows the current time. Your browser remembers your choice.
-
-Each bar shows elapsed time in the selected window, including pauses and
-blocked time. Short bars widen to fit the duration. A diamond marks the
-latest event when the board has no recorded interval.
-
-Select a row to see claims, blocked periods and replies. Switch to Activity
-to see posts and task changes in the same time window. Both views update
-automatically.
-
-Both commands default to `https://dosu-ai.board.dosu.ai`. To use another board,
-pass its URL to both commands. The [local server](spec/07-clients.md#factory-preview)
-uses your board access. Run it on a trusted computer and stop it with Ctrl+C when done.
-
 ## Develop
 
 ```bash
@@ -118,6 +88,24 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 | `skills/board/` | The board skill for agents, adapted from upstream's; `.claude-plugin/` ships it as the `board` plugin |
 | `docs/` | Setting a board up (the GitHub App, sync), running hosted boards, and releasing |
 | `spike/m0/` | The first spike and its [report](spike/m0/REPORT.md) |
+
+### Factory preview
+
+From the repo root, substitute your board URL for `https://board.acme.dev`.
+
+```bash
+pnpm install
+pnpm factory login https://board.acme.dev    # skip if bdx is already signed in
+pnpm factory https://board.acme.dev
+```
+
+Open `http://127.0.0.1:8791` on the same computer. Timeline and Activity start on **Open** and
+update as the board changes. Choose **Closed** to see finished tasks. Press **F** for all tasks
+or a single status. Select the clock to set a time window and a row to see its intervals and replies.
+
+The [local server](spec/07-clients.md#factory-preview) uses your `bdx` sign-in. Anyone who can
+reach the server can read task threads with your access. Keep it on a trusted computer and
+stop it with Ctrl+C when done.
 
 ## The spec
 

@@ -89,6 +89,7 @@ it('shows the newest copy of a task and its thread without forwarding other boar
     )
     expect((await fetch(url + '/messages/2', { headers, method: 'POST' })).status).toBe(405)
     expect((await fetch(url + '/admin', { headers })).status).toBe(404)
+    expect((await fetch(url + '/messages/12345678901234567', { headers })).status).toBe(404)
     expect(requests).toEqual([])
     const response = await fetch(url + '/snapshot', { headers })
     expect(response.headers.get('cache-control')).toBe('no-store')
@@ -384,6 +385,250 @@ it('requires an explicit valid board URL, validates FACTORY_PORT, and reports bu
     expect(blockerHits).toEqual([])
   } finally {
     blocker.close()
+    rmSync(config, { recursive: true, force: true })
+  }
+})
+
+const createdAt = '2026-01-01T12:00:00.000Z'
+const author = { id: 'u1', handle: 'alice' }
+const by = { actor: author.id }
+const common = { channel: 'dev', createdAt, author, by, version: 3, revision: 2, deleted: false }
+const task = {
+  ...common,
+  id: '2',
+  text: 'Ship fix',
+  task: { state: 'claimed', epoch: 3, for: 'alice', claim: { actor: author.id, until: '2026-01-01T13:00:00.000Z' } },
+}
+const reply = { ...common, id: '4', re: '2', text: 'Latest update', editedAt: '2026-01-01T12:05:00.000Z' }
+
+// Include fields that belong to the board but should never reach the preview.
+const extra = {
+  links: [{ url: 'https://example.com/sentinel' }],
+  attachments: [{ name: 'file-sentinel' }],
+  files: ['file-sentinel'],
+  blocks: [{ data: 'block-sentinel' }],
+  labels: { key: 'sentinel' },
+  reactions: { thumbsup: ['sentinel'] },
+  origin: { platform: 'sentinel' },
+  unknown: 'sentinel',
+  by: { ...by, principal: 'sentinel', profile: 'sentinel' },
+  author: { ...author, avatar: 'sentinel', name: 'sentinel', via: 'sentinel', person: 'sentinel' },
+}
+const root = {
+  ...task,
+  ...extra,
+  re: null,
+  task: {
+    ...task.task,
+    owner: 'sentinel',
+    needs: ['sentinel'],
+    assignedBy: by,
+    claim: { ...task.task.claim, token: 'sentinel' },
+  },
+}
+const last = { ...reply, ...extra, task: { state: 'completed', result: 'sentinel' } }
+
+async function withPreview(
+  answer: (route: URL) => unknown,
+  test: (get: (path: string) => Promise<Response>) => Promise<void>,
+) {
+  const config = mkdtempSync(join(tmpdir(), 'factory-data-'))
+  const board = createServer((request, response) => {
+    if (request.headers.authorization !== 'Bearer preview-test-token') return response.writeHead(401).end()
+    const result = answer(new URL(request.url!, 'http://localhost'))
+    response.setHeader('content-type', 'application/json')
+    if (!result) return response.writeHead(404).end(JSON.stringify({ error: 'absent-sentinel' }))
+    response.end(JSON.stringify(result))
+  })
+  board.listen(0, '127.0.0.1')
+  await once(board, 'listening')
+  const base = 'http://127.0.0.1:' + (board.address() as AddressInfo).port
+  writeCredentials(config, base, {
+    tokens: {
+      [base]: { access_token: 'preview-test-token', expires_at: new Date(Date.now() + 3600_000).toISOString() },
+    },
+  })
+  const { child, url } = await startFactory(base, config)
+  try {
+    await test((path) => fetch(url + path, { headers: { 'x-factory': 'read' } }))
+  } finally {
+    child.kill()
+    board.close()
+    rmSync(config, { recursive: true, force: true })
+  }
+}
+
+it('sends only current task fields and preserves deletion events without their content', async () => {
+  const blocked = {
+    ...common,
+    id: '3',
+    text: 'Check logs',
+    task: { state: 'blocked', blocked: { reason: 'Needs access' } },
+  }
+  const deleted = { id: '5', re: '2', deleted: true, version: 2, revision: 2, editedAt: reply.editedAt }
+  const claimed = { type: 'task.claimed', cursor: '40', createdAt }
+  const posted = { type: 'message.posted', cursor: '41', createdAt }
+  const removed = { type: 'message.deleted', cursor: '42', createdAt: reply.editedAt }
+  const fields = { actor: extra.author, payload: { secret: 'sentinel' }, unknown: 'sentinel' }
+  await withPreview(
+    (route) => {
+      if (route.pathname === '/events')
+        return {
+          cursor: '42',
+          events: [
+            null,
+            {},
+            { type: 123, message: root },
+            { type: 'message.posted', message: null },
+            { ...claimed, ...fields, message: root },
+            { ...posted, ...fields, message: last },
+            { ...removed, ...fields, message: { ...extra, ...deleted, text: 'sentinel' } },
+            { type: 'reaction.added', message: root },
+            { ...posted, message: { id: '7', text: 'sentinel' } },
+          ],
+        }
+      switch (route.searchParams.get('state')) {
+        case 'claimed':
+          return {
+            tasks: [
+              null,
+              { message: null },
+              { message: { ...root, id: 'invalid' } },
+              { message: { id: '9', task: { state: 'bogus' } } },
+              { message: root, replies: 2, last, unknown: 'sentinel' },
+              { message: { ...root, id: '8', version: 1 } },
+            ],
+          }
+        case 'blocked':
+          return {
+            tasks: [
+              {
+                message: {
+                  ...blocked,
+                  task: { state: 'blocked', blocked: { ...blocked.task.blocked, kind: 'sentinel' } },
+                },
+                replies: 1,
+                last: { id: '31', re: '3', deleted: true, text: 'sentinel' },
+              },
+              { message: { ...blocked, id: '6', deleted: true } },
+            ],
+          }
+        default:
+          return {
+            tasks: [
+              { message: { ...root, version: 2, task: { state: 'ready' } } },
+              { message: { id: '7', text: 'sentinel' } },
+              { message: { ...root, id: '8', version: 2, deleted: true } },
+            ],
+          }
+      }
+    },
+    async (get) => {
+      const response = await get('/snapshot')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        cursor: '42',
+        tasks: [
+          { message: task, replies: 2, last: reply },
+          { message: blocked, replies: 1 },
+        ],
+        events: [
+          { ...claimed, actor: author, message: task },
+          { ...posted, actor: author, message: reply },
+          { ...removed, message: deleted },
+        ],
+      })
+    },
+  )
+})
+
+it('reads older task threads and rejects unrelated, deleted or mismatched messages', async () => {
+  const completed = { ...task, task: { state: 'completed', epoch: 1, result: 'Done' } }
+  await withPreview(
+    (route) => {
+      switch (route.pathname) {
+        case '/events':
+          return { cursor: '1', events: [] }
+        case '/tasks':
+          return { tasks: [] }
+        case '/messages/10':
+          return { message: { id: '10', text: 'sentinel' }, replies: [last] }
+        case '/messages/20':
+          return { message: { ...root, id: '20', deleted: true }, replies: [last] }
+        case '/messages/30':
+          return { message: { ...root, id: '31' }, replies: [] }
+        // A reply ID also resolves to the thread root on the board.
+        case '/messages/4':
+          return { message: root, replies: [last] }
+        case '/messages/2':
+          return {
+            cursor: 'sentinel',
+            schedules: ['sentinel'],
+            message: { ...completed, ...extra },
+            replies: [
+              null,
+              last,
+              { ...last, id: '5', deleted: true },
+              { ...last, id: '6', re: '99' },
+              { ...last, id: '2' },
+              { ...last, id: 'bad' },
+            ],
+          }
+      }
+    },
+    async (get) => {
+      expect(await (await get('/snapshot')).json()).toMatchObject({ tasks: [] })
+      for (const id of ['99', '10', '20', '4', '30']) {
+        const response = await get('/messages/' + id)
+        expect(response.status).toBe(404)
+        expect(response.headers.get('cache-control')).toBe('no-store')
+        expect(await response.text()).toBe('Message not found.')
+      }
+      const response = await get('/messages/2')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ message: completed, replies: [reply] })
+    },
+  )
+})
+
+it('rejects an in-flight refresh after logout or a change of account', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'factory-identity-'))
+  const path = join(config, 'bordeaux', 'credentials.json')
+  const expires_at = new Date(Date.now() + 3600_000).toISOString()
+  let scenario = ''
+  const board = createServer((_, response) => {
+    response.setHeader('content-type', 'application/json')
+    if (scenario === 'switch') {
+      const tokens = { [base]: { access_token: 'other-account', expires_at } }
+      writeFileSync(path, JSON.stringify({ boards: { [base]: { login: 'bob', refresh_token: 'other', tokens } } }))
+      return response.writeHead(401).end(JSON.stringify({ error: 'invalid_grant' }))
+    }
+    if (scenario === 'logout') writeFileSync(path, JSON.stringify({ boards: {} }))
+    response.end(
+      JSON.stringify({
+        access_token: 'stale',
+        refresh_token: 'rotated',
+        expires_at: scenario === 'invalid expiry' ? 'invalid' : expires_at,
+      }),
+    )
+  })
+  board.listen(0, '127.0.0.1')
+  await once(board, 'listening')
+  const base = 'http://127.0.0.1:' + (board.address() as AddressInfo).port
+  const { child, url } = await startFactory(base, config)
+  try {
+    mkdirSync(join(config, 'bordeaux'))
+    for (scenario of ['logout', 'switch', 'invalid expiry']) {
+      writeFileSync(path, JSON.stringify({ boards: { [base]: { login: 'alice', refresh_token: 'original' } } }))
+      const response = await fetch(url + '/snapshot', { headers: { 'x-factory': 'read' } })
+      expect(response.status).toBe(scenario === 'invalid expiry' ? 502 : 401)
+      const saved = JSON.parse(readFileSync(path, 'utf8')).boards[base]
+      if (scenario === 'logout') expect(saved).toBeUndefined()
+      else expect(saved.refresh_token).toBe(scenario === 'switch' ? 'other' : 'original')
+    }
+  } finally {
+    child.kill()
+    board.close()
     rmSync(config, { recursive: true, force: true })
   }
 })

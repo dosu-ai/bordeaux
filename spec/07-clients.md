@@ -69,6 +69,11 @@ bdx <args>
 | `bdx sync add` / `rm` / `list` / `link` | a hosted team's sync rows ([09](09-hosted.md#sync-later)). Since 0.58.1 upstream's `sync rm <id>` is its `sync remove`, for a sync Vercel's board runs; `bdx` keeps `sync rm` for the rows, and `bdx sync remove <id>` reaches upstream's, which a bordeaux board answers 501 `no_managed_sync` ([01](01-protocol.md#syncs-the-board-runs-itself)). |
 | `bdx inspect` | runs upstream's `vb inspect --url <board>` from the bundled `@vercel/board`, with `BOARD_TOKEN` set. `createApp` leaves `inspect` out. |
 
+Two clients can try to refresh the same sign-in at once. A refresh token works only once.
+On `invalid_grant`, `bdx` briefly rechecks the saved credentials for the same account.
+It can use a fresh access token or retry once with a newly saved refresh token. It discards
+a refresh result if the person signed out or switched accounts during the request.
+
 ### Fallback: a standalone `bdx`
 
 Embedding is the starting point, not a commitment (decided, Q13). `bdx` becomes its own CLI,
@@ -236,60 +241,71 @@ None of these need anything from bordeaux beyond the protocol.
 
 ## Factory preview
 
-`pnpm factory` serves a read-only task timeline and activity feed on `127.0.0.1:8791` from this
-checkout. Set `FACTORY_PORT` to use another port. The preview adds no Worker route
-and leaves the inspector unchanged. `pnpm factory login` runs `bdx login` from source.
+`pnpm factory <board-url>` serves a read-only task timeline and activity feed on `127.0.0.1:8791`
+from this checkout, and `pnpm factory login <board-url>` runs `bdx login` from source. Both require
+an explicit HTTPS board URL or a local HTTP dev board on `127.0.0.1` or `localhost`, with no
+default. Set `FACTORY_PORT` (`0` through `65535`) to choose another port. Missing or invalid
+arguments, bad ports, and busy ports exit with a single-line error and no stack trace. The preview
+adds no Worker route and leaves the inspector unchanged.
 
-The local server gets a token from `bdx token --url` for the selected board.
-The browser gets task data without the token. The server accepts same-origin reads
-from the page. Other processes on the computer can also read the preview.
+The local server gets a token from `bdx token --url` for the selected board. The browser gets task
+data without the token. The server accepts only same-origin reads from `127.0.0.1:<port>`, and
+rejects `localhost` requests with a 403 pointing to `http://127.0.0.1:<port>`. Other processes on
+the same computer can still read the preview. The preview has no per-viewer sign-in. Sharing
+the server through a proxy gives viewers the host's access to task threads.
 
-Factory reads the latest 100 events before it reads the tasks. The cursor on that
-first response covers changes that arrive during the task reads. The page waits on
-`/events` through a read-only local route. A task or message event triggers a new
-snapshot. The page also checks for expired leases after each wait. It stops waiting
-while hidden and reads a fresh snapshot when visible again.
+Factory returns only the fields it displays or uses to track changes. Thread reads require
+the ID of a task root. A missing, deleted or non-task root returns the same 404. The browser
+never receives credentials, file records, link snapshots or raw event payloads.
 
-The timeline ruler and controls appear while a pixel-art glass fills below
-them. The first snapshot replaces the glass as soon as it arrives. Opening a
-thread shows the task and its latest reply from the snapshot. Older replies
-appear below them as they arrive. Reopening the thread reuses those replies
-until the next snapshot. Reduced motion keeps the glass and caption still.
-The glass stays off during thread reads and background updates.
+Factory reads the latest 100 events before it reads the tasks so the cursor covers writes during
+those reads. The page waits on `/events?after=<cursor>&wait=10` (without `all=true`) through
+`/changes/<cursor>`. The server reports `changed: true` only for `task.*` events other than
+`task.renewed` and for `message.posted`, `message.edited`, and `message.deleted`. Sync receipts
+(`message.synced`, `message.linked`, `message.files_synced`, `message.sync_failed`), renewals, and
+other events advance the cursor without triggering a new snapshot. The client revalidates when a
+claimed task's lease expires (`claim.until <= now`), stops waiting while hidden, and reads a fresh
+snapshot when visible again.
 
-The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
-with recent posts or replies. It keeps one row per task, with current claims first.
-Timeline and Activity share the status filter and time window. Both start on
-**Open**, which includes claimed, blocked, ready and waiting tasks. **Closed**
-shows completed, failed and canceled tasks. Counts reflect the current view
-and time window. The filter button and **F** open a menu with **All tasks**
-and individual statuses. Clearing the filter returns to **Open**.
+The timeline ruler and controls appear while a pixel-art glass fills below them. The glass stays
+mounted across initial retries until the first snapshot arrives or an auth error clears the view.
+Reduced motion keeps the glass and caption still. The glass stays off during thread reads and
+background updates.
 
-The clock opens four presets (1h, 6h, 24h and 7d) and a custom duration in
-whole minutes, hours or days. The browser saves the chosen duration locally.
-On a first visit, Factory picks the shortest preset that includes a recorded
-claim on an open task. It defaults to 1h if none fit.
+The timeline covers up to 100 claimed tasks, 100 blocked tasks, and 50 task threads with recent
+posts or replies, one row per task with current claims first. Timeline and Activity share the
+status filter and time window. Both start on **Open** (claimed, blocked, ready, and waiting).
+**Closed** shows completed, failed, and canceled tasks. The filter button and **F** open **All
+tasks** and individual statuses, and clearing returns to **Open**. Counts reflect distinct tasks in
+the current view and window.
 
-The window ends at the current time. Timeline shows tasks with activity in
-that window and claims still held. Each task has one bar in its current
-status color. It shows elapsed time from the first visible interval's start
-to the last visible interval's end, including pauses and blocked time.
-The duration sits inside the bar. Short bars widen around the midpoint of
-the interval and stay within the window. A diamond marks the latest event
-when the row has no known interval. Activity includes only events in the window.
-Status counts reflect the distinct tasks in the current view. Choosing a
-longer window does not fetch older events.
+The clock opens four presets (1h, 6h, 24h, and 7d) and a custom duration in whole minutes, hours,
+or days, saved locally. On a first visit, Factory picks the shortest preset that includes a
+recorded claim on an open task, or 1h if none fit. The window ends at the current time and never
+fetches older events.
 
-Select a row to see its recorded intervals and up to 100 replies.
-For finished or blocked tasks the actor is whoever changed the state, when known.
-Otherwise, "Posted by" identifies the thread author.
+Timeline shows tasks with activity in the window and claims still held. Each bar uses the task's
+current status color and spans from the first visible interval's start to the last visible
+interval's end, including pauses and blocked time, with the duration inside. Short bars widen
+around the midpoint within the window. Factory remembers the start of each active claim across
+snapshots until the claim ends or its epoch changes. If the start is unknown, the bar reads
+"Start unknown". A diamond marks the latest event for other rows with no known
+interval.
 
-A network interruption leaves the last snapshot visible. After 30 seconds of
-failed reads, Factory warns that the board is disconnected. It retries automatically.
-A refused sign-in or permission check clears the board immediately.
+Select a row to see its recorded intervals and up to 100 replies. Opening a thread shows the task
+and its latest reply from the snapshot. Older replies load below them. The page reuses those
+replies while the reply count, latest reply and recent events still match. An open thread
+stays open when the task ages out of the snapshot and revalidates from
+`/messages/<id>` on updates. For finished or blocked tasks the actor is whoever changed the state
+when known. Otherwise "Posted by" names the thread author.
 
-With Chrome installed, run `node --test scripts/factory/timeline.test.mjs`
-to exercise the timeline against a fixed board snapshot.
+A network interruption leaves the last snapshot visible. Factory retries automatically and
+warns after 30 seconds of failed reads. A refused sign-in (401) or permission check (403)
+clears the board and closes any open thread immediately. After repeated refusals, Factory
+doubles the interval between attempts from three seconds to at most one minute.
+
+`node --test scripts/factory/*.test.mjs` runs the Chrome tests against fixed board snapshots.
+CI runs the same tests.
 
 ## Skill and templates
 
