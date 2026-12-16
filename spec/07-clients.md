@@ -234,6 +234,27 @@ The inspector covers:
 
 None of these need anything from bordeaux beyond the protocol.
 
+## Factory preview
+
+`pnpm factory` serves a read-only task timeline on `127.0.0.1:8791` from this
+checkout. Set `FACTORY_PORT` to use another port. The preview adds no Worker route
+and leaves the inspector unchanged. `pnpm factory login` runs `bdx login` from source.
+
+The local server gets a token from `bdx token --url` for the selected board.
+The browser gets task data without the token. The server accepts same-origin reads
+from the page. Other processes on the computer can also read the preview.
+
+Every 30 seconds while visible, the page reads up to 100 claimed tasks, 100 blocked
+tasks, the 50 threads with the most recent post or reply among tasks, and the last
+100 board events. It keeps one row per task. Selecting a thread reads its latest 100
+replies. The time window filters the marks and feed. It leaves older tasks in the list.
+
+Claim bars start only where the board reports a claim. A task outside the event window
+can still show its root and latest reply. An expired claim counts as ready. For a
+finished or blocked task, the actor is whoever changed its state, if that event is
+available. Otherwise, "Posted by" identifies the author of the thread. The preview
+cannot tell whether a process is running.
+
 ## Skill and templates
 
 - **`skills/board`.** A fork of upstream's agent skill with `vercel board`/`vercel link`
