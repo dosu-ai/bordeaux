@@ -459,6 +459,20 @@ function activity(rows) {
   )
 }
 
+const captions = [
+  'Decanting the backlog…',
+  'Teaching flaky tests to commit…',
+  'Rebasing the office plants…',
+  'Mediating a merge conflict…',
+  'Pairing agents with tickets…',
+  'Letting the builds breathe…',
+  'Pruning the dependency tree…',
+  'Convincing CI it worked locally…',
+  'Sorting tickets by drama…',
+  'Estimating the estimates…',
+]
+let captionIndex = Math.floor(Math.random() * captions.length)
+
 async function read(path, signal) {
   const response = await fetch(new URL(path, base), {
     headers: { 'x-factory': 'read' },
@@ -466,6 +480,24 @@ async function read(path, signal) {
   })
   if (!response.ok) throw new Error(await response.text(), { cause: response.status })
   return response.json()
+}
+
+async function snapshot(signal) {
+  const request = read('snapshot', signal)
+  if (tasks) return request
+  const pour = $('pourTemplate').content.firstElementChild.cloneNode(true)
+  const caption = pour.querySelector('#caption')
+  function nextCaption() {
+    caption.textContent = captions[captionIndex++ % captions.length]
+  }
+  nextCaption()
+  caption.addEventListener('animationiteration', nextCaption)
+  $('feed').after(pour)
+  try {
+    return await request
+  } finally {
+    pour.remove()
+  }
 }
 
 function showThread(task, message, replies) {
@@ -476,8 +508,8 @@ function showThread(task, message, replies) {
   const count =
     (task.replies > 100 ? 'Latest 100 of ' : '') + task.replies + (task.replies === 1 ? ' reply' : ' replies')
   const rows = replies
-    .reverse()
     .filter((r) => !r.deleted)
+    .reverse()
     .map((r) => {
       const author = r.author?.handle ?? r.by.actor
       return `<article><div class="by">${avatar(author)}<b>${escapeText(author)}</b>${time(Date.parse(r.createdAt))}</div><p>${escapeText(r.text)}</p></article>`
@@ -491,25 +523,31 @@ function showThread(task, message, replies) {
      ${task.state === 'claimed' ? `<p>Claimed by ${escapeText(task.actor)}</p>` : ''}
      ${info ? `<p class="reason">${escapeText(info)}</p>` : ''}
      ${timings ? '<ul class="timings">' + timings + '</ul>' : ''}
-     <h3>${count}</h3>${rows.join('')}</div>`,
+     <h3>${count}</h3>${rows[0] ?? ''}<div id="olderReplies"></div></div>`,
   )
+  update('olderReplies', rows.slice(1).join(''))
 }
 
 let detailController
 async function thread(task) {
   const current = ++threadRequest
   detailController?.abort()
-  detailController = new AbortController()
   $('threadId').textContent = 'Task #' + task.id
   const box = $('detail')
+  const opening = box.dataset.task !== task.id
+  if (opening) {
+    dialog.classList.toggle('has-history', task.replies > 1)
+    box.dataset.task = task.id
+    box.scrollTop = 0
+  }
+  if (task.detail) return showThread(task, task.detail.message, task.detail.replies)
+
   const latest = task.last && !task.last.deleted && task.last.re === task.id ? [task.last] : []
   const complete = task.replies === latest.length
-  if (box.dataset.task !== task.id || complete) {
-    showThread(task, task.message, latest)
-    if (box.dataset.task !== task.id) box.scrollTop = 0
-    box.dataset.task = task.id
-  }
+  if (opening || complete) showThread(task, task.message, latest)
   if (complete) return
+
+  detailController = new AbortController()
   try {
     const { message, replies } = await read('messages/' + task.id, detailController.signal)
     if (current !== threadRequest) return
@@ -517,6 +555,8 @@ async function thread(task) {
       update('detail', 'This task is no longer available.')
       return
     }
+    // Each snapshot replaces the task objects and their saved replies.
+    task.detail = { message, replies }
     showThread(task, message, replies)
   } catch (error) {
     if (current !== threadRequest) return
@@ -609,7 +649,7 @@ async function follow(signal) {
           continue
         }
       }
-      const data = await read('snapshot', signal)
+      const data = await snapshot(signal)
       if (signal.aborted) return
       now = Date.now()
       tasks = data.tasks

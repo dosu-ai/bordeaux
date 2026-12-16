@@ -218,7 +218,7 @@ nav button[aria-pressed='true'] {
   color: var(--accent-color, var(--quiet));
 }
 .count:empty {
-  display: none;
+  visibility: hidden;
 }
 .count {
   font-size: 12px;
@@ -789,7 +789,11 @@ dialog .toolbar {
 #close {
   padding: 12px;
 }
+#thread.has-history {
+  height: min(88dvh, 900px);
+}
 #detail {
+  scrollbar-gutter: stable;
   padding: 0 24px 24px;
 }
 @media (max-width: 1050px) {
@@ -913,5 +917,232 @@ dialog .toolbar {
   }
   #windowLabel {
     padding-left: 11px;
+  }
+}
+
+#pour {
+  --cycle: 3.5s;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding-block: 16px;
+  text-align: center;
+  color: var(--ink);
+}
+main > #pour {
+  flex: 1;
+  container-type: size;
+  padding-bottom: min(12vh, 100px);
+  min-height: 0;
+}
+main > #pour svg {
+  max-width: max(0px, 120cqh - 80px);
+}
+#pour svg {
+  width: min(360px, 100%, 54vh);
+  height: auto;
+  overflow: visible;
+}
+@media (max-width: 379px) {
+  #pour svg {
+    width: min(288px, 100%, 54vh);
+  }
+}
+#pour p {
+  margin: 18px 0 0;
+  font-size: clamp(18px, 3.5vw, 23px);
+  line-height: 1.35;
+  letter-spacing: -0.45px;
+  font-weight: 570;
+}
+@media (max-height: 540px) {
+  main > #pour {
+    padding: 0;
+  }
+  #pour p {
+    margin-top: 6px;
+    font-size: 16px;
+  }
+}
+#pour .flow,
+#pour .splashes {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pour .goblet {
+    animation: serve var(--cycle) steps(6) both infinite;
+  }
+  #pour .decanter {
+    animation: lift var(--cycle) steps(3) infinite;
+  }
+  #pour .flow {
+    opacity: 1;
+    animation: stream var(--cycle) steps(8) infinite;
+  }
+  #pour .flecks {
+    animation: fall 0.4s steps(5) infinite;
+  }
+  #pour .level {
+    animation: fill-glass var(--cycle) infinite;
+  }
+  #pour .swirl {
+    animation: swirl 1.3s steps(8) alternate infinite;
+  }
+  #pour .splashes {
+    animation: splash var(--cycle) infinite;
+  }
+  #pour .fizz {
+    animation: bubbles 0.8s steps(4) infinite;
+  }
+  #pour .shine {
+    animation: twinkle 1.6s steps(1) infinite;
+  }
+  #pour .shine:nth-child(2) {
+    animation-delay: -0.6s;
+  }
+  #pour .shine:last-child {
+    animation-delay: -1s;
+  }
+  #pour p {
+    animation: caption var(--cycle) -0.35s both infinite;
+  }
+}
+@keyframes serve {
+  0%,
+  80%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+  89% {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  90% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@keyframes lift {
+  0%,
+  48%,
+  100% {
+    transform: none;
+  }
+  66%,
+  84% {
+    transform: translate(3px, -3px);
+  }
+}
+@keyframes stream {
+  0% {
+    clip-path: inset(0 0 100% 0) fill-box;
+  }
+  8%,
+  48% {
+    clip-path: inset(0) fill-box;
+  }
+  54%,
+  100% {
+    clip-path: inset(100% 0 0 0) fill-box;
+  }
+}
+@keyframes fall {
+  to {
+    transform: translateY(5px);
+  }
+}
+@keyframes fill-glass {
+  0%,
+  8%,
+  89%,
+  100% {
+    transform: translateY(6px);
+    animation-timing-function: steps(7);
+  }
+  53% {
+    transform: translateY(-1px);
+    animation-timing-function: steps(1);
+  }
+  60%,
+  88% {
+    transform: translateY(0);
+  }
+}
+@keyframes swirl {
+  from {
+    transform: translateX(-4px);
+  }
+  to {
+    transform: translateX(4px);
+  }
+}
+@keyframes splash {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateY(10px);
+    animation-timing-function: steps(4);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(6px);
+    animation-timing-function: steps(2);
+  }
+  23% {
+    opacity: 0;
+    transform: translateY(8px);
+    animation-timing-function: steps(5);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(3px);
+    animation-timing-function: steps(2);
+  }
+  37% {
+    opacity: 0;
+    transform: translateY(5px);
+    animation-timing-function: steps(6);
+  }
+  47% {
+    opacity: 1;
+    transform: translateY(-1px);
+    animation-timing-function: steps(4);
+  }
+  54%,
+  100% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes bubbles {
+  from {
+    transform: translateY(2px);
+  }
+  to {
+    transform: translateY(-2px);
+  }
+}
+@keyframes twinkle {
+  0%,
+  85% {
+    opacity: 0.35;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes caption {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  9%,
+  91% {
+    opacity: 1;
   }
 }
