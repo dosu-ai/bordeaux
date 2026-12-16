@@ -2,7 +2,7 @@
 // `bdx`: bordeaux's CLI (spec 07). Its own commands sign you in; every board command is upstream's,
 // embedded with `createApp()` from @vercel/board/cli, run with BOARD_URL and a fresh BOARD_TOKEN set
 // in this process. createApp gets no `login` or `token`: both mint through Vercel.
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Collected, DeadLetter, Health as BoardHealth } from '../engine/engine.ts'
@@ -46,13 +46,31 @@ function load(): Store {
   }
 }
 
-/** Writes the store whole, readable only by you, so a crash never leaves half a file. */
-function save(store: Store) {
+/** Serialize the local read, check and rename across login, logout and refresh. */
+async function updateStore(change: (store: Store) => boolean): Promise<boolean> {
   mkdirSync(dirname(FILE), { recursive: true, mode: 0o700 })
-  const temp = `${FILE}.${process.pid}`
-  writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(temp, 0o600)
-  renameSync(temp, FILE)
+  const lock = `${FILE}.lock`
+  for (let attempt = 0; ; attempt++) {
+    try {
+      mkdirSync(lock, { mode: 0o700 })
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (attempt >= 40) fail(`credentials busy: retry or remove ${lock} if no bdx process is running`)
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+  }
+  try {
+    const store = load()
+    if (!change(store)) return false
+    const temp = `${FILE}.${process.pid}`
+    writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 })
+    chmodSync(temp, 0o600)
+    renameSync(temp, FILE)
+    return true
+  } finally {
+    rmdirSync(lock)
+  }
 }
 
 const clean = (url: string) => url.replace(/\/+$/, '')
@@ -80,10 +98,11 @@ async function login(url: string) {
     }
     if (polled.status !== 200) fail(String(polled.json.error_description ?? error ?? `sign-in failed: ${polled.status}`))
     const issued = polled.json as { access_token: string; refresh_token: string; expires_at: string; login: string }
-    const store = load()
-    store.boards[url] = { url, login: issued.login, refresh_token: issued.refresh_token, tokens: { [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
-    store.current = url
-    save(store)
+    await updateStore((store) => {
+      store.boards[url] = { url, login: issued.login, refresh_token: issued.refresh_token, tokens: { [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
+      store.current = url
+      return true
+    })
     process.stderr.write(`🍷 Signed in to ${url} as ${issued.login}\n`)
     return
   }
@@ -172,14 +191,15 @@ async function requestRefresh(
 }
 
 /** Saves a rotated token only if the store still holds the sign-in this refresh started from. */
-function saveRenewed(deployment: string, url: string, expectedRefreshToken: string, expectedLogin: string | undefined, issued: IssuedToken) {
-  const latestStore = load()
-  const latest = latestStore.boards?.[deployment]
-  if (!latest || latest.refresh_token !== expectedRefreshToken || latest.login !== expectedLogin) {
-    return { why: 'sign-in changed during refresh', kind: 'auth' as const }
-  }
-  latestStore.boards[deployment] = { ...latest, refresh_token: issued.refresh_token, tokens: { ...latest.tokens, [url]: { access_token: issued.access_token, expires_at: issued.expires_at } } }
-  save(latestStore)
+async function saveRenewed(deployment: string, url: string, expected: Saved, issued: IssuedToken) {
+  const saved = await updateStore((store) => {
+    const latest = store.boards?.[deployment]
+    if (!latest || latest.refresh_token !== expected.refresh_token || latest.login !== expected.login) return false
+    latest.refresh_token = issued.refresh_token
+    latest.tokens = { ...latest.tokens, [url]: { access_token: issued.access_token, expires_at: issued.expires_at } }
+    return true
+  })
+  if (!saved) return { why: 'sign-in changed during refresh: run bdx token again', kind: 'auth' as const }
   return { token: issued.access_token }
 }
 
@@ -193,7 +213,7 @@ async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deploy
   if (!saved.refresh_token) return { why: `your sign-in to ${deployment} has ended: run bdx login ${deployment}`, kind: 'auth' }
 
   const first = await requestRefresh(deployment, url, saved.refresh_token)
-  if (first.ok) return saveRenewed(deployment, url, saved.refresh_token, saved.login, first.issued)
+  if (first.ok) return saveRenewed(deployment, url, saved, first.issued)
   if (!first.invalidGrant) return first.failure
 
   // Another process may have already rotated this single-use refresh token, or be about to save it.
@@ -212,7 +232,7 @@ async function tokenOrWhy(url: string, { force = false, early = EARLY_MS, deploy
   if (!nextSaved) return first.failure
 
   const second = await requestRefresh(deployment, url, nextSaved.refresh_token)
-  if (second.ok) return saveRenewed(deployment, url, nextSaved.refresh_token, nextSaved.login, second.issued)
+  if (second.ok) return saveRenewed(deployment, url, nextSaved, second.issued)
   if (second.invalidGrant) {
     const latest = load().boards?.[deployment]
     if (!latest || latest.login !== saved.login) return second.failure
@@ -753,11 +773,16 @@ async function main(argv: string[]) {
   if (usage) return void process.stdout.write(usage)
   if (word === 'login') return login(deploymentOf(boardUrlArg(given ?? deploymentUrl(argv) ?? fail('usage: bdx login <board url>'))))
   if (word === 'logout') {
-    const store = load()
-    const url = clean(argv[argv.indexOf('logout') + 1] ?? store.current ?? fail("you aren't signed in"))
-    delete store.boards[url]
-    if (store.current === url) store.current = null
-    save(store)
+    const given = argv[argv.indexOf('logout') + 1]
+    const removed = await updateStore((store) => {
+      const url = given ?? store.current
+      if (!url) return false
+      const target = clean(url)
+      delete store.boards[target]
+      if (store.current === target) store.current = null
+      return true
+    })
+    if (!removed) fail("you aren't signed in")
     return
   }
   if (word === 'token') {

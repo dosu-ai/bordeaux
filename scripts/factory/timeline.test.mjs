@@ -17,7 +17,7 @@ async function openPage(t, handler, { fixedTime, installClock } = {}) {
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
   if (installClock != null) {
-    await page.clock.install({ time: installClock })
+    await page.clock.install({ time: installClock - 1000 })
     await page.clock.pauseAt(installClock)
   } else if (fixedTime != null) await page.clock.setFixedTime(fixedTime)
   await page.route('**/*', async (route) => {

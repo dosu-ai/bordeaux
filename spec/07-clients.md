@@ -73,6 +73,9 @@ Two clients can try to refresh the same sign-in at once. A refresh token works o
 On `invalid_grant`, `bdx` briefly rechecks the saved credentials for the same account.
 It can use a fresh access token or retry once with a newly saved refresh token. It discards
 a refresh result if the person signed out or switched accounts during the request.
+Login, logout and refresh hold a local directory lock only while updating the file.
+If a process dies during that write, `bdx` reports the lock path. Remove the empty
+lock directory only after checking that no `bdx` process is running.
 
 ### Fallback: a standalone `bdx`
 
