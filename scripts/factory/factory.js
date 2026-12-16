@@ -352,32 +352,23 @@ function spanTitle({ at, end, type }) {
 }
 
 function track(t, spans) {
-  const runs = []
-  for (const span of spans) {
-    const last = runs.at(-1)
-    if (last && last.at(-1).end === span.at) last.push(span)
-    else runs.push([span])
-  }
-  const bars = runs.map((run) => {
-    const left = position(run[0].at)
-    const width = position(run.at(-1).end) - left
-    const phases = run.map((span) => {
-      const elapsed = span.end - span.at
-      const title = spanTitle(span)
-      return `<span class="bar ${span.type}" title="${title}" style="flex:${Math.max(1, elapsed)}">
-        <span class="sr">${title}</span>
-        <span aria-hidden="true" class="elapsed"><span>${cap(span.type)} · </span>${duration(elapsed)}</span>
-      </span>`
-    })
-    return `<span class="run ${left > 50 ? 'late' : ''}" style="left:min(${left}%,100% - 3px);width:${width}%">${phases.join('')}</span>`
-  })
-  if (!bars.length && inWindow(t.lastAt)) {
+  if (!spans.length) {
+    if (!inWindow(t.lastAt)) return '<span class="track"></span>'
     const title = 'Last event · ' + stamp(t.lastAt)
-    bars.push(
-      `<span class="point" style="left:clamp(6px,${position(t.lastAt)}%,100% - 6px)" title="${title}"><span class="sr">${title}</span></span>`,
-    )
+    return `<span class="track"><span class="point" style="left:clamp(6px,${position(t.lastAt)}%,100% - 6px)" title="${title}"><span class="sr">${title}</span></span></span>`
   }
-  return `<span class="track">${bars.join('')}</span>`
+
+  const at = spans[0].at
+  const end = spans.at(-1).end
+  const elapsed = duration(end - at)
+  const left = position(at)
+  const width = position(end) - left
+  const title = 'Elapsed · ' + stamp(at) + ' – ' + (end === now ? 'now' : stamp(end)) + ' · ' + elapsed
+  return `<span class="track" style="--at:${left}%;--span:${width}%;--text:${elapsed.length}ch" title="${title}">
+    <span class="sr">${title}</span>
+    <span class="bar"></span>
+    <span class="elapsed" aria-hidden="true">${elapsed}</span>
+  </span>`
 }
 
 function lane(t, spans) {

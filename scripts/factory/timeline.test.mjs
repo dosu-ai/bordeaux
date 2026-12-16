@@ -60,9 +60,9 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   task('3', 'completed', [['completed', 8]])
   task('4', 'blocked', [['blocked', 115]], 'Needs an owner')
   task('5', 'ready', [
-    ['claimed', 58],
-    ['released', 50],
-    ['claimed', 45],
+    ['claimed', 30 + 57 / 60],
+    ['released', 30 + 9 / 60],
+    ['claimed', 30 + 1 / 60],
     ['expired', 30],
   ])
   task('6', 'waiting', [['created', 15]])
@@ -156,54 +156,40 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   await choose('all')
   assert.equal(await page.locator('.lane').count(), 8)
   const lane = page.locator('#task-1')
-  assert.equal(await lane.locator('.bar').count(), 2)
-  const track = await lane.locator('.track').boundingBox()
-  const wait = await lane.locator('.bar.blocked').boundingBox()
-  assert.ok(Math.abs(wait.width / track.width - 0.25) < 0.01)
   const completed = page.locator('#task-2')
   const purple = await completed.locator('.state').evaluate((el) => getComputedStyle(el).color)
-  const blocked = await lane.locator('.bar.blocked').evaluate((el) => getComputedStyle(el).backgroundColor)
-  const colors = await completed
-    .locator('.bar')
-    .evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).backgroundColor))
-  assert.deepEqual(colors, [purple, blocked, purple, purple, purple])
-  const runs = await completed
-    .locator('.run')
-    .evaluateAll((groups) =>
-      groups.map((group) => [...group.children].map((bar) => bar.getBoundingClientRect().toJSON())),
-    )
-  assert.deepEqual(
-    runs.map((run) => run.length),
-    [2, 1, 2],
-  )
-  assert.ok(runs[1][0].right < runs[2][0].left)
-  assert.equal(runs[2][0].right, runs[2][1].left)
-  assert.notEqual(await page.locator('#task-9 .bar').evaluate((bar) => getComputedStyle(bar).backgroundColor), purple)
+  const bar = completed.locator('.bar')
+  assert.equal(await bar.count(), 1)
+  assert.equal(await completed.locator('.elapsed').evaluate((el) => getComputedStyle(el).backgroundColor), purple)
+  assert.equal(await completed.locator('.elapsed').innerText(), '10m 0s')
+  assert.equal(await page.locator('#task-5 .elapsed').innerText(), '57s')
+  assert.equal(await lane.locator('.elapsed').innerText(), '1h 0m')
+  assert.equal(await page.locator('#task-9 .elapsed').innerText(), '5m 0s')
   assert.equal(await page.locator('#task-3 .bar').count(), 0)
   assert.equal(await page.locator('#task-3 .point').count(), 1)
   assert.equal(await page.locator('#task-4').count(), 0)
   assert.equal(await page.locator('#older').count(), 0)
-  assert.equal(await lane.locator('.bar.claimed .elapsed').textContent(), 'Claimed · 45m 0s')
   assert.match(await page.innerText('#task-5'), /Lease expired/)
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 390, 768, 1280, 1333]) {
     await page.setViewportSize({ width, height: 800 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
     assert.equal(await page.locator('#tasks').evaluate((el) => el.scrollWidth === el.clientWidth), true)
     assert.equal(await page.isVisible('#feed'), false)
-    const [claim, block] = await lane.locator('.bar').evaluateAll((bars) =>
-      bars.map((bar) => {
-        const style = getComputedStyle(bar)
-        const { left, right } = bar.getBoundingClientRect()
-        return { left, right, start: style.borderTopLeftRadius, end: style.borderTopRightRadius }
-      }),
-    )
-    assert.equal(claim.right, block.left)
-    assert.equal(claim.end, '0px')
-    assert.equal(block.start, '0px')
-    const [first, second] = await page
-      .locator('#task-5 .bar')
-      .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect()))
-    assert.ok(first.right < second.left)
+    const track = await completed.locator('.track').boundingBox()
+    const span = await bar.boundingBox()
+    assert.ok(Math.abs(span.width - track.width / 6) < 1)
+    assert.ok(Math.abs(span.x - track.x - (2 * track.width) / 3) < 1)
+    const short = await page.locator('#task-5 .bar').boundingBox()
+    assert.ok(Math.abs(short.width - (track.width * 57) / 3600) < 1)
+    for (const id of ['1', '2', '5', '9']) {
+      const row = page.locator('#task-' + id)
+      const bounds = await row.locator('.track').boundingBox()
+      const label = await row.locator('.elapsed').boundingBox()
+      const edge = await row.locator('.bar').boundingBox()
+      assert.ok(label.width > 0 && label.x >= bounds.x && label.x + label.width <= bounds.x + bounds.width)
+      assert.ok(label.x <= edge.x + 1 && label.x + label.width >= edge.x + edge.width - 1)
+      assert.ok(label.y + label.height >= edge.y)
+    }
   }
   for (const id of ['5', '9', '9']) {
     await page.click('#task-' + id)
@@ -237,7 +223,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   await page.click('#windowButton')
   await page.click('[data-minutes="360"]')
   assert.equal(await page.locator('.lane').count(), 2)
-  assert.equal(await page.locator('#task-4 .bar.blocked').count(), 1)
+  assert.equal(await page.locator('#task-4 .bar').count(), 1)
   await page.click('button[data-view="feed"]')
   assert.equal(await page.isVisible('#tasks'), false)
   assert.equal(await page.locator('.event[data-task="2"]').count(), 0)
@@ -261,7 +247,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   await page.fill('#amount', '1')
   await page.click('#apply')
   assert.equal(await page.locator('.lane').count(), 1)
-  assert.equal(await page.locator('#task-9 .bar.claimed .elapsed').textContent(), 'Claimed · 1m 0s')
+  assert.equal(await page.locator('#task-9 .elapsed').textContent(), '1m 0s')
   await page.click('button[data-view="feed"]')
   assert.equal(await open.locator('.count').textContent(), '0')
   assert.equal(await page.locator('.event').count(), 0)

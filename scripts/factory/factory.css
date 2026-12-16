@@ -467,8 +467,7 @@ nav button[aria-pressed='true'] {
 .failed {
   --c: var(--wine);
 }
-.completed,
-.lane.completed .bar.claimed {
+.completed {
   --c: var(--iris);
 }
 .ready,
@@ -670,61 +669,6 @@ section,
   content: none;
 }
 
-.run {
-  display: flex;
-}
-.run + .run {
-  box-shadow: -2px 0 var(--paper);
-}
-.bar {
-  container-type: inline-size;
-  background: var(--c);
-  position: relative;
-}
-.bar:first-child {
-  border-radius: 4px 0 0 4px;
-}
-.bar:last-child {
-  border-top-right-radius: 4px;
-  border-bottom-right-radius: 4px;
-}
-.elapsed {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 600 12px var(--number);
-  color: var(--paper);
-  white-space: nowrap;
-}
-.elapsed span {
-  white-space: pre;
-}
-@container (width < 162px) {
-  .elapsed span {
-    display: none;
-  }
-}
-.blocked > .elapsed {
-  color: var(--wine);
-}
-@container (width < 78px) {
-  .elapsed {
-    display: none;
-  }
-  .run:only-child .bar:only-child .elapsed {
-    display: flex;
-    color: var(--quiet);
-    width: max-content;
-    left: calc(100% + 9px);
-    right: auto;
-  }
-  .run.late:only-child .bar:only-child .elapsed {
-    left: auto;
-    right: calc(100% + 9px);
-  }
-}
 .timings {
   color: var(--quiet);
   font-size: 13px;
@@ -738,17 +682,34 @@ section,
   box-shadow: 1px 0 color-mix(in srgb, var(--ink) 42%, var(--paper));
   overflow: hidden;
 }
-.run,
+.elapsed,
+.bar,
 .point {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  height: 21px;
-  min-width: 3px;
-  max-width: 100%;
 }
-.bar.blocked {
-  background: color-mix(in srgb, var(--wine) 27%, var(--paper));
+/* Only the label can grow beyond the measured interval. */
+.elapsed {
+  --width: max(var(--span), var(--text) + 14px);
+  width: var(--width);
+  left: clamp(0px, var(--at) + (var(--span) - var(--width)) / 2, 100% - var(--width));
+  height: 22px;
+  margin-top: -2px;
+  border-radius: 4px;
+  text-align: center;
+  font: 600 13px/22px var(--number);
+  white-space: nowrap;
+  background: var(--c);
+  color: var(--paper);
+}
+.bar {
+  left: min(var(--at), 100% - 2px);
+  width: max(2px, var(--span));
+  margin-top: 11px;
+  height: 6px;
+  border-radius: 0 0 2px 2px;
+  background: color-mix(in srgb, var(--c) 65%, var(--paper));
 }
 .point {
   width: 8px;
@@ -862,12 +823,6 @@ dialog .toolbar {
   .track {
     height: 29px;
     margin: 0 0 12px;
-  }
-  .run {
-    height: 18px;
-  }
-  .elapsed {
-    font-size: 11px;
   }
 
   .summary {
