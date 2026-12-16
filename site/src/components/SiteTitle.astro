@@ -21,14 +21,15 @@ import { SITE } from "../../site.config.ts";
 
   .brand,
   .parent {
-    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--bx-header-control);
+    line-height: 1;
     text-decoration: none;
     white-space: nowrap;
   }
 
   .brand {
-    display: inline-flex;
-    align-items: center;
     gap: 0.5rem;
     color: var(--sl-color-white);
   }
@@ -46,16 +47,15 @@ import { SITE } from "../../site.config.ts";
 
   .divider {
     width: 1px;
-    height: 1.1rem;
-    background: var(--sl-color-hairline);
+    height: 1.25rem;
+    background: var(--bx-border-strong);
     flex-shrink: 0;
   }
 
   .parent {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 500;
     color: var(--sl-color-gray-3);
-    transition: color 0.15s ease;
   }
 
   .parent:hover {

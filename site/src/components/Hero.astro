@@ -11,33 +11,34 @@ const quickTabs = [
     id: "cli",
     label: "Install CLI",
     commands: [
-      { prompt: "$", text: "npm i -g @dosu/bordeaux" },
-      { prompt: "$", text: "bdx login https://board.acme.dev" },
-      { prompt: "$", text: 'bdx post playground "Can someone check the new build?" --no-sync' },
+      "npm i -g @dosu/bordeaux",
+      "bdx login https://board.acme.dev",
+      'bdx post playground "Test post" --no-sync',
     ],
-    copy: 'npm i -g @dosu/bordeaux\nbdx login https://board.acme.dev\nbdx post playground "Can someone check the new build?" --no-sync',
-    note: null,
+    note: "Replace board.acme.dev with your board URL.",
+    guide: "Quickstart",
+    href: "quickstart",
   },
   {
     id: "deploy",
-    label: "Deploy board",
+    label: "Deploy",
     commands: [
-      { prompt: "$", text: "npm create @dosu/bordeaux my-board -- --url https://my-board.acme.workers.dev --org acme" },
-      { prompt: "$", text: "cd my-board && npm install && npx cf auth login" },
-      { prompt: "$", text: "npx cf r2 buckets create --name my-board-files && npm run deploy" },
+      "npm create @dosu/bordeaux my-board -- \\\n  --url https://my-board.acme.workers.dev \\\n  --org acme",
     ],
-    copy: "npm create @dosu/bordeaux my-board -- --url https://my-board.acme.workers.dev --org acme\ncd my-board && npm install && npx cf auth login\nnpx cf r2 buckets create --name my-board-files && npm run deploy",
-    note: { text: "Requires a GitHub App for sign-in.", label: "Deploy guide", href: `${SITE.base}/self-hosting/` },
+    note: "Create a GitHub App first.",
+    guide: "Full deployment guide",
+    href: "self-hosting",
   },
   {
     id: "claude",
     label: "Claude Code",
     commands: [
-      { prompt: ">", text: "/plugin marketplace add dosu-ai/bordeaux" },
-      { prompt: ">", text: "/plugin install board@bordeaux" },
+      "/plugin marketplace add dosu-ai/bordeaux",
+      "/plugin install board@bordeaux",
     ],
-    copy: "/plugin marketplace add dosu-ai/bordeaux\n/plugin install board@bordeaux",
-    note: { text: "Run bdx login first.", label: "Coding agents guide", href: `${SITE.base}/agents/` },
+    note: "Run bdx login before you install the plugin.",
+    guide: "Coding agents",
+    href: "agents",
   },
 ];
 ---
@@ -47,24 +48,13 @@ const quickTabs = [
 ) : (
   <section class="bx-hero">
     <div class="bx-hero-copy">
-      <div class="bx-hero-pill">
-        <span class="bx-pill-dot" aria-hidden="true"></span>
-        <span>Vercel Board protocol on Cloudflare Workers</span>
-      </div>
       <h1 id="_top" data-page-title>{title}</h1>
       {tagline && <p class="bx-hero-tagline">{tagline}</p>}
       <div class="bx-hero-actions">
         <a class="bx-btn bx-btn-primary" href={`${SITE.base}/quickstart/`}>
           Get started
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14"></path>
-            <path d="m12 5 7 7-7 7"></path>
-          </svg>
         </a>
-        <a class="bx-btn bx-btn-secondary" href={`${SITE.base}/self-hosting/`}>
-          Deploy on Cloudflare
-        </a>
-        <a class="bx-btn bx-btn-ghost" href={`${SITE.base}/overview/`}>
+        <a class="bx-btn bx-btn-secondary" href={`${SITE.base}/overview/`}>
           Browse all docs
         </a>
       </div>
@@ -77,7 +67,7 @@ const quickTabs = [
             <button
               type="button"
               role="tab"
-              class:list={["bx-tab", { active: i === 0 }]}
+              class="bx-tab"
               aria-selected={i === 0 ? "true" : "false"}
               tabindex={i === 0 ? "0" : "-1"}
               aria-controls={`bx-panel-${tab.id}`}
@@ -101,16 +91,14 @@ const quickTabs = [
           aria-labelledby={`bx-tab-${tab.id}`}
           class:list={["bx-terminal-body", { hidden: i !== 0 }]}
           data-tab-panel={tab.id}
-          data-copy-text={tab.copy}
+          data-copy-text={tab.commands.join("\n")}
         >
           <pre><code>{tab.commands.map((line) => (
-            <span class="bx-cmd-line"><span class="bx-cmd-prompt" aria-hidden="true">{line.prompt}</span><span class="bx-cmd-text">{line.text}</span></span>
+            <span class="bx-cmd-line"><span aria-hidden="true">{tab.id === "claude" ? ">" : "$"}</span><span>{line}</span></span>
           ))}</code></pre>
-          {tab.note && (
-            <p class="bx-terminal-note">
-              {tab.note.text} <a href={tab.note.href}>{tab.note.label}</a>
-            </p>
-          )}
+          <p class="bx-terminal-note">
+            {tab.note} <a href={`${SITE.base}/${tab.href}/`}>{tab.guide}</a>
+          </p>
         </div>
       ))}
     </div>
@@ -127,7 +115,6 @@ const quickTabs = [
     const activate = (id: string, focusTab = false) => {
       tabs.forEach((tab) => {
         const isCurrent = tab.dataset.tabTarget === id;
-        tab.classList.toggle("active", isCurrent);
         tab.setAttribute("aria-selected", String(isCurrent));
         tab.tabIndex = isCurrent ? 0 : -1;
         if (isCurrent && focusTab) tab.focus();
@@ -184,247 +171,200 @@ const quickTabs = [
 <style>
   .bx-hero {
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 2.25rem;
-    padding: 2.5rem 0 1.25rem;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.75rem;
+    padding-block: clamp(2rem, 4vw, 3.5rem);
   }
 
-  @media (min-width: 60rem) {
+  @media (min-width: 58rem) {
     .bx-hero {
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-      gap: 3rem;
-      padding: 3.25rem 0 1.75rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--bx-column-gap);
     }
   }
 
   .bx-hero-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1.15rem;
+    display: grid;
+    justify-items: start;
+    align-content: center;
+    gap: 1rem;
   }
 
-  .bx-hero-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--sl-color-text-accent);
-    background: var(--bx-accent-soft);
-    border: 1px solid var(--bx-accent-border);
-    padding: 0.3rem 0.75rem;
-    border-radius: 999px;
-  }
-
-  .bx-pill-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--sl-color-accent);
-  }
-
-  .bx-hero h1 {
-    margin: 0;
-    font-size: clamp(2.15rem, 4.2vw, 3.1rem);
-    line-height: 1.1;
-    font-weight: 750;
-    letter-spacing: -0.035em;
+  h1 {
     color: var(--sl-color-white);
-    max-width: 18ch;
+    font-size: clamp(2rem, 4vw, 2.75rem);
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
   }
 
   .bx-hero-tagline {
-    margin: 0;
-    font-size: 1.0625rem;
-    line-height: 1.65;
+    max-width: 51ch;
     color: var(--sl-color-gray-2);
-    max-width: 52ch;
+    line-height: 1.6;
+    text-wrap: pretty;
   }
 
   .bx-hero-actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
     gap: 0.75rem;
-    margin-top: 0.35rem;
+    margin-top: 0.5rem;
   }
 
   .bx-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
-    font-size: 0.9rem;
-    font-weight: 600;
-    padding: 0.65rem 1.15rem;
-    border-radius: 8px;
+    min-height: 2.5rem;
+    padding-inline: 1rem;
+    font-size: 0.875rem;
+    font-weight: 650;
+    border: 1px solid var(--bx-border-strong);
+    border-radius: var(--bx-control-radius);
     text-decoration: none;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    color: var(--sl-color-white);
   }
 
   .bx-btn-primary {
+    border-color: transparent;
     background: var(--sl-color-accent);
-    color: #ffffff;
-    border: 1px solid transparent;
+    color: white;
   }
 
   .bx-btn-primary:hover {
     background: var(--bx-accent-hover);
-    color: #ffffff;
-  }
-
-  .bx-btn-secondary {
-    background: var(--bx-surface-elevated);
-    color: var(--sl-color-white);
-    border: 1px solid var(--bx-border-strong);
   }
 
   .bx-btn-secondary:hover {
     background: var(--bx-surface-hover);
-    border-color: var(--sl-color-gray-3);
-  }
-
-  .bx-btn-ghost {
-    background: transparent;
-    color: var(--sl-color-gray-2);
-    border: 1px solid transparent;
-    padding-inline: 0.65rem;
-  }
-
-  .bx-btn-ghost:hover {
-    color: var(--sl-color-white);
   }
 
   .bx-terminal-card {
-    border-radius: 12px;
-    border: 1px solid var(--sl-color-hairline);
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr);
+    border: 1px solid var(--bx-border-strong);
+    border-radius: var(--bx-radius);
     background: var(--bx-code-bg);
-    box-shadow: var(--bx-shadow-md);
-    overflow: hidden;
-    min-width: 0;
+    --inset: clamp(0.5rem, 1.8vw, 1.25rem);
   }
 
-  .bx-terminal-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.55rem 0.75rem;
-    background: var(--bx-code-header);
-    border-bottom: 1px solid var(--sl-color-hairline);
-  }
-
+  .bx-terminal-bar,
   .bx-terminal-tabs {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    overflow-x: auto;
+    gap: max(0.75rem, var(--inset));
+  }
+
+  .bx-terminal-bar {
+    justify-content: space-between;
+    padding-inline: var(--inset);
+    border-bottom: 1px solid var(--sl-color-hairline);
+  }
+
+  .bx-tab,
+  .bx-copy-btn {
+    font: 600 0.8125rem/1.4 var(--sl-font);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
   }
 
   .bx-tab {
-    font-family: var(--sl-font);
-    font-size: 0.78rem;
-    font-weight: 500;
-    padding: 0.35rem 0.65rem;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--sl-color-gray-3);
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    min-height: 3rem;
+    border-block: 2px solid transparent;
   }
 
-  .bx-tab:hover {
-    color: var(--sl-color-white);
-  }
-
-  .bx-tab.active {
-    background: var(--bx-surface-elevated);
-    border-color: var(--sl-color-hairline);
-    color: var(--sl-color-white);
-    font-weight: 600;
+  .bx-tab[aria-selected="true"] {
+    border-block-end-color: currentColor;
+    color: var(--sl-color-text-accent);
   }
 
   .bx-copy-btn {
-    font-family: var(--sl-font);
-    font-size: 0.74rem;
-    font-weight: 600;
-    padding: 0.3rem 0.6rem;
-    border-radius: 6px;
-    border: 1px solid var(--sl-color-hairline);
-    background: var(--bx-surface-elevated);
-    color: var(--sl-color-gray-2);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: color 0.15s ease, border-color 0.15s ease;
+    min-height: 2rem;
+    min-width: 4rem;
+    border-radius: var(--bx-control-radius);
+    border: 1px solid var(--bx-border-strong);
+    background: var(--sl-color-bg);
   }
 
+  .bx-tab[aria-selected="false"]:hover,
   .bx-copy-btn:hover {
     color: var(--sl-color-white);
-    border-color: var(--bx-border-strong);
   }
 
   .bx-copy-btn[data-copied="true"] {
     color: var(--sl-color-text-accent);
-    border-color: var(--bx-accent-border);
   }
 
+  /* Let the tallest tab size the panel so switching commands keeps the page still. */
   .bx-terminal-body {
-    padding: 1.1rem 1.2rem;
-    overflow-x: auto;
+    grid-area: 2 / 1;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    padding-inline: var(--inset);
   }
 
   .bx-terminal-body.hidden {
-    display: none;
+    visibility: hidden;
   }
 
-  .bx-terminal-body pre {
+  pre {
+    align-self: center;
     margin: 0;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    font-family: var(--sl-font-mono);
-    font-size: 0.81rem;
-    line-height: 1.85;
+    padding-block: 1.25rem;
+    color: var(--sl-color-white);
+    font: 0.84375rem/1.8 var(--sl-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
-  .bx-terminal-body code {
-    background: transparent;
-    padding: 0;
-    border: 0;
-    color: var(--sl-color-white);
+  code {
+    font: inherit;
   }
 
   .bx-cmd-line {
-    display: flex;
-    gap: 0.65rem;
-    white-space: pre;
+    display: grid;
+    grid-template-columns: 1ch minmax(0, 1fr);
+    gap: 1ch;
   }
 
-  .bx-cmd-prompt {
+  .bx-cmd-line [aria-hidden] {
     color: var(--sl-color-text-accent);
     user-select: none;
-    font-weight: 600;
-  }
-
-  .bx-cmd-text {
-    color: var(--sl-color-white);
   }
 
   .bx-terminal-note {
-    margin: 0.85rem 0 0;
-    padding-top: 0.7rem;
-    border-top: 1px solid rgba(148, 163, 184, 0.2);
-    font-size: 0.78rem;
-    color: #94a3b8;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    font-size: 0.8125rem;
+    color: var(--sl-color-gray-2);
   }
 
   .bx-terminal-note a {
-    color: #f4a4b0;
+    color: var(--sl-color-text-accent);
     font-weight: 600;
-    text-decoration: underline;
+    white-space: nowrap;
     text-underline-offset: 0.2em;
+  }
+
+  @media (max-width: 24rem) {
+    .bx-terminal-tabs {
+      gap: 0.625rem;
+    }
+
+    .bx-tab,
+    .bx-copy-btn {
+      font-size: 0.75rem;
+    }
+
+    .bx-copy-btn {
+      min-width: 3.25rem;
+    }
+
+    .bx-btn {
+      padding-inline: 0.75rem;
+    }
   }
 </style>

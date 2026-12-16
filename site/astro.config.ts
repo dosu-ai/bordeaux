@@ -18,7 +18,37 @@ export default defineConfig({
   site: SITE.origin,
   base: SITE.base,
   trailingSlash: "always",
-  markdown: { processor: satteri({ features: { smartPunctuation: false } }) },
+  markdown: {
+    processor: satteri({
+      features: { smartPunctuation: false },
+      // Keep the column names beside their values when a narrow layout stacks each row.
+      hastPlugins: [() => {
+        let headers: string[] = [];
+        let column = 0;
+        return {
+          name: "table-labels",
+          element: {
+            filter: ["table", "tr", "th", "td"],
+            visit(node, ctx) {
+              if (node.tagName === "table") headers = [];
+              if (node.tagName === "tr") column = 0;
+              if (node.tagName === "th") {
+                let label = ctx.textContent(node).trim();
+                if (!label && headers.length === 3 && headers[0] === "Capability") {
+                  label = "Status";
+                  ctx.setProperty(node, "aria-label", label);
+                }
+                headers.push(label);
+              }
+              if (node.tagName === "td" && column < headers.length) {
+                ctx.setProperty(node, "data-column", headers[column++]);
+              }
+            },
+          },
+        };
+      }],
+    }),
+  },
   integrations: [
     starlight({
       title: "bordeaux",
@@ -39,11 +69,16 @@ export default defineConfig({
       sidebar: [{ label: "Overview", slug: "overview" }, ...sidebarEntries],
       expressiveCode: {
         themes: ["github-dark-default", "github-light"],
+        minSyntaxHighlightingColorContrast: 5,
+        defaultProps: { frame: "none", wrap: true },
         styleOverrides: {
-          borderRadius: "0.55rem",
+          borderRadius: "var(--bx-radius)",
+          borderColor: "var(--sl-color-hairline)",
+          codeBackground: ({ theme }) => theme.type === "light" ? "#f6f8fa" : "#0f141e",
+          codePaddingBlock: "0.875rem",
           borderWidth: "1px",
           codeFontFamily: "var(--sl-font-mono)",
-          codeFontSize: "0.84rem",
+          codeFontSize: "0.84375rem",
           codeLineHeight: "1.65",
           frames: {
             shadowColor: "transparent",
