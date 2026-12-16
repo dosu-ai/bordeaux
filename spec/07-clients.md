@@ -273,6 +273,8 @@ claim on an open task. It defaults to 1h if none fit.
 The window ends at the current time. Timeline shows tasks with activity in
 that window and claims still held. Bars and durations cover only the part of
 each interval inside the window. Adjacent phases share one continuous bar.
+On a completed task, all claim intervals are purple, including claims that
+expired or were released. Blocked intervals keep their own color.
 A gap separates claims that started after a pause. A diamond marks the latest
 event when the row has no known interval. Activity includes only events in the window.
 Status counts reflect the distinct tasks in the current view. Choosing a

@@ -48,6 +48,13 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
     ['claimed', 50],
     ['unblocked', 25],
     ['claimed', 20],
+    ['blocked', 18],
+    ['unblocked', 16],
+    ['claimed', 14],
+    ['released', 13],
+    ['claimed', 12],
+    ['expired', 11],
+    ['claimed', 11],
     ['completed', 10],
   ])
   task('3', 'completed', [['completed', 8]])
@@ -143,7 +150,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   assert.equal(await page.locator('.event[data-task="2"]').count(), 0)
   assert.equal(await page.locator('.event[data-task="9"]').count(), 1)
   await choose('completed')
-  assert.equal(await page.locator('.event[data-task="2"]').count(), 4)
+  assert.equal(await page.locator('.event[data-task="2"]').count(), 11)
   await page.click('button[data-view="tasks"]')
   assert.equal(await page.locator('.lane').count(), 2)
   await choose('all')
@@ -153,7 +160,25 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   const track = await lane.locator('.track').boundingBox()
   const wait = await lane.locator('.bar.blocked').boundingBox()
   assert.ok(Math.abs(wait.width / track.width - 0.25) < 0.01)
-  assert.equal(await page.locator('#task-2 .bar').count(), 1)
+  const completed = page.locator('#task-2')
+  const purple = await completed.locator('.state').evaluate((el) => getComputedStyle(el).color)
+  const blocked = await lane.locator('.bar.blocked').evaluate((el) => getComputedStyle(el).backgroundColor)
+  const colors = await completed
+    .locator('.bar')
+    .evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).backgroundColor))
+  assert.deepEqual(colors, [purple, blocked, purple, purple, purple])
+  const runs = await completed
+    .locator('.run')
+    .evaluateAll((groups) =>
+      groups.map((group) => [...group.children].map((bar) => bar.getBoundingClientRect().toJSON())),
+    )
+  assert.deepEqual(
+    runs.map((run) => run.length),
+    [2, 1, 2],
+  )
+  assert.ok(runs[1][0].right < runs[2][0].left)
+  assert.equal(runs[2][0].right, runs[2][1].left)
+  assert.notEqual(await page.locator('#task-9 .bar').evaluate((bar) => getComputedStyle(bar).backgroundColor), purple)
   assert.equal(await page.locator('#task-3 .bar').count(), 0)
   assert.equal(await page.locator('#task-3 .point').count(), 1)
   assert.equal(await page.locator('#task-4').count(), 0)

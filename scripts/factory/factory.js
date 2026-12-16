@@ -153,9 +153,9 @@ function duration(ms) {
 function intervals(t) {
   const result = []
   let open
-  function finish(at, state = open?.type) {
+  function finish(at) {
     if (open && at >= open.at && open.at <= now) {
-      result.push({ ...open, end: Math.min(now, at), state })
+      result.push({ ...open, end: Math.min(now, at) })
     }
     open = undefined
   }
@@ -170,12 +170,11 @@ function intervals(t) {
       if (open?.type === 'blocked' || type === 'canceled') finish(at)
       open = undefined
     } else if (['released', 'expired', 'failed', 'completed'].includes(type) && open?.type === 'claimed') {
-      finish(at, type === 'completed' ? 'completed' : 'claimed')
+      finish(at)
     }
   }
   if (open && open.type === t.state) finish(now)
-  else if (open?.type === 'claimed' && t.expired && t.message.task.claim)
-    finish(Date.parse(t.message.task.claim.until), 'claimed')
+  else if (open?.type === 'claimed' && t.expired && t.message.task.claim) finish(Date.parse(t.message.task.claim.until))
   return result
 }
 
@@ -365,7 +364,7 @@ function track(t, spans) {
     const phases = run.map((span) => {
       const elapsed = span.end - span.at
       const title = spanTitle(span)
-      return `<span class="bar ${span.state}" title="${title}" style="flex:${Math.max(1, elapsed)}">
+      return `<span class="bar ${span.type}" title="${title}" style="flex:${Math.max(1, elapsed)}">
         <span class="sr">${title}</span>
         <span aria-hidden="true" class="elapsed"><span>${cap(span.type)} · </span>${duration(elapsed)}</span>
       </span>`

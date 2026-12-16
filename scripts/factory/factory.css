@@ -467,7 +467,8 @@ nav button[aria-pressed='true'] {
 .failed {
   --c: var(--wine);
 }
-.completed {
+.completed,
+.lane.completed .bar.claimed {
   --c: var(--iris);
 }
 .ready,
