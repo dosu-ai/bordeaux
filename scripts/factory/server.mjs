@@ -37,7 +37,7 @@ const cli = 'packages/bordeaux/src/cli/bdx.ts'
 if (login) process.exit(spawnSync(process.execPath, [cli, 'login', board.origin], { stdio: 'inherit' }).status ?? 1)
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
-  ['/factory.js', ['factory.js', 'text/javascript']],
+  ['/dashboard.js', ['dashboard.js', 'text/javascript']],
   ['/factory.css', ['factory.css', 'text/css']],
 ])
 
