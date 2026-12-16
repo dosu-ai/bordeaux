@@ -1,0 +1,123 @@
+---
+import config from "virtual:starlight/user-config";
+import LanguageSelect from "virtual:starlight/components/LanguageSelect";
+import Search from "virtual:starlight/components/Search";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import SocialIcons from "virtual:starlight/components/SocialIcons";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import { SITE } from "../../site.config.ts";
+
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== "@astrojs/starlight/components/Search.astro";
+
+const pathname = Astro.url.pathname.endsWith("/") ? Astro.url.pathname : Astro.url.pathname + "/";
+const navItems = [
+  { label: "Quickstart", href: `${SITE.base}/quickstart/` },
+  { label: "Self-hosting", href: `${SITE.base}/self-hosting/` },
+  { label: "Sync", href: `${SITE.base}/sync/` },
+  { label: "MCP", href: `${SITE.base}/mcp/` },
+  { label: "CLI", href: `${SITE.base}/cli/` },
+];
+---
+
+<div class="header">
+  <div class="left-group">
+    <div class="title-wrapper sl-flex"><SiteTitle /></div>
+    <nav class="top-nav" aria-label="Primary documentation">
+      {navItems.map((item) => {
+        const active = pathname === item.href;
+        return (
+          <a href={item.href} class:list={["top-nav-link", { active }]} aria-current={active ? "page" : undefined}>
+            {item.label}
+          </a>
+        );
+      })}
+    </nav>
+  </div>
+  <div class="search-slot sl-flex print:hidden">{shouldRenderSearch && <Search />}</div>
+  <div class="sl-hidden md:sl-flex print:hidden right-group">
+    <div class="sl-flex social-icons"><SocialIcons /></div>
+    <ThemeSelect />
+    <LanguageSelect />
+  </div>
+</div>
+
+<style>
+  @layer starlight.core {
+    .header {
+      display: flex;
+      gap: var(--sl-nav-gap);
+      justify-content: space-between;
+      align-items: center;
+      height: 100%;
+    }
+
+    .left-group {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      min-width: 0;
+    }
+
+    .title-wrapper {
+      overflow: clip;
+      padding: 0.25rem;
+      margin: -0.25rem;
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .top-nav {
+      display: none;
+      align-items: center;
+      gap: 0.2rem;
+    }
+
+    .top-nav-link {
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--sl-color-gray-2);
+      text-decoration: none;
+      padding: 0.35rem 0.58rem;
+      border-radius: 6px;
+      white-space: nowrap;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .top-nav-link:hover {
+      color: var(--sl-color-white);
+      background: var(--bx-surface-hover);
+    }
+
+    .top-nav-link.active {
+      color: var(--sl-color-text-accent);
+      background: var(--bx-accent-soft);
+      font-weight: 600;
+    }
+
+    .search-slot {
+      flex: 1;
+      justify-content: flex-end;
+      min-width: 0;
+    }
+
+    .right-group,
+    .social-icons {
+      gap: 0.875rem;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .social-icons::after {
+      content: "";
+      height: 1.25rem;
+      border-inline-end: 1px solid var(--sl-color-hairline);
+    }
+
+    @media (min-width: 74rem) {
+      .top-nav {
+        display: flex;
+      }
+    }
+  }
+</style>

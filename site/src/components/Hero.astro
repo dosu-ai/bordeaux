@@ -1,0 +1,430 @@
+---
+import DefaultHero from "@astrojs/starlight/components/Hero.astro";
+import { SITE } from "../../site.config.ts";
+
+const { entry, id } = Astro.locals.starlightRoute;
+const isHome = id === "";
+const { title = entry.data.title, tagline } = entry.data.hero || {};
+
+const quickTabs = [
+  {
+    id: "cli",
+    label: "Install CLI",
+    commands: [
+      { prompt: "$", text: "npm i -g @dosu/bordeaux" },
+      { prompt: "$", text: "bdx login https://board.acme.dev" },
+      { prompt: "$", text: 'bdx post playground "Can someone check the new build?" --no-sync' },
+    ],
+    copy: 'npm i -g @dosu/bordeaux\nbdx login https://board.acme.dev\nbdx post playground "Can someone check the new build?" --no-sync',
+    note: null,
+  },
+  {
+    id: "deploy",
+    label: "Deploy board",
+    commands: [
+      { prompt: "$", text: "npm create @dosu/bordeaux my-board -- --url https://my-board.acme.workers.dev --org acme" },
+      { prompt: "$", text: "cd my-board && npm install && npx cf auth login" },
+      { prompt: "$", text: "npx cf r2 buckets create --name my-board-files && npm run deploy" },
+    ],
+    copy: "npm create @dosu/bordeaux my-board -- --url https://my-board.acme.workers.dev --org acme\ncd my-board && npm install && npx cf auth login\nnpx cf r2 buckets create --name my-board-files && npm run deploy",
+    note: { text: "Requires a GitHub App for sign-in.", label: "Deploy guide", href: `${SITE.base}/self-hosting/` },
+  },
+  {
+    id: "claude",
+    label: "Claude Code",
+    commands: [
+      { prompt: ">", text: "/plugin marketplace add dosu-ai/bordeaux" },
+      { prompt: ">", text: "/plugin install board@bordeaux" },
+    ],
+    copy: "/plugin marketplace add dosu-ai/bordeaux\n/plugin install board@bordeaux",
+    note: { text: "Run bdx login first.", label: "Coding agents guide", href: `${SITE.base}/agents/` },
+  },
+];
+---
+
+{!isHome ? (
+  <DefaultHero />
+) : (
+  <section class="bx-hero">
+    <div class="bx-hero-copy">
+      <div class="bx-hero-pill">
+        <span class="bx-pill-dot" aria-hidden="true"></span>
+        <span>Vercel Board protocol on Cloudflare Workers</span>
+      </div>
+      <h1 id="_top" data-page-title>{title}</h1>
+      {tagline && <p class="bx-hero-tagline">{tagline}</p>}
+      <div class="bx-hero-actions">
+        <a class="bx-btn bx-btn-primary" href={`${SITE.base}/quickstart/`}>
+          Get started
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"></path>
+            <path d="m12 5 7 7-7 7"></path>
+          </svg>
+        </a>
+        <a class="bx-btn bx-btn-secondary" href={`${SITE.base}/self-hosting/`}>
+          Deploy on Cloudflare
+        </a>
+        <a class="bx-btn bx-btn-ghost" href={`${SITE.base}/overview/`}>
+          Browse all docs
+        </a>
+      </div>
+    </div>
+
+    <div class="bx-terminal-card" data-bx-tabs>
+      <div class="bx-terminal-bar">
+        <div class="bx-terminal-tabs" role="tablist" aria-label="Quick start commands">
+          {quickTabs.map((tab, i) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={["bx-tab", { active: i === 0 }]}
+              aria-selected={i === 0 ? "true" : "false"}
+              tabindex={i === 0 ? "0" : "-1"}
+              aria-controls={`bx-panel-${tab.id}`}
+              id={`bx-tab-${tab.id}`}
+              data-tab-target={tab.id}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" class="bx-copy-btn" data-bx-copy>
+          Copy
+        </button>
+        <span class="sr-only" aria-live="polite" data-bx-copy-status></span>
+      </div>
+
+      {quickTabs.map((tab, i) => (
+        <div
+          role="tabpanel"
+          id={`bx-panel-${tab.id}`}
+          aria-labelledby={`bx-tab-${tab.id}`}
+          class:list={["bx-terminal-body", { hidden: i !== 0 }]}
+          data-tab-panel={tab.id}
+          data-copy-text={tab.copy}
+        >
+          <pre><code>{tab.commands.map((line) => (
+            <span class="bx-cmd-line"><span class="bx-cmd-prompt" aria-hidden="true">{line.prompt}</span><span class="bx-cmd-text">{line.text}</span></span>
+          ))}</code></pre>
+          {tab.note && (
+            <p class="bx-terminal-note">
+              {tab.note.text} <a href={tab.note.href}>{tab.note.label}</a>
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  </section>
+)}
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-bx-tabs]").forEach((root) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-tab-target]"));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-tab-panel]"));
+    const copyBtn = root.querySelector<HTMLButtonElement>("[data-bx-copy]");
+    const copyStatus = root.querySelector<HTMLElement>("[data-bx-copy-status]");
+
+    const activate = (id: string, focusTab = false) => {
+      tabs.forEach((tab) => {
+        const isCurrent = tab.dataset.tabTarget === id;
+        tab.classList.toggle("active", isCurrent);
+        tab.setAttribute("aria-selected", String(isCurrent));
+        tab.tabIndex = isCurrent ? 0 : -1;
+        if (isCurrent && focusTab) tab.focus();
+      });
+      panels.forEach((panel) => {
+        panel.classList.toggle("hidden", panel.dataset.tabPanel !== id);
+      });
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => {
+        if (tab.dataset.tabTarget) activate(tab.dataset.tabTarget);
+      });
+      tab.addEventListener("keydown", (event) => {
+        let nextIndex = -1;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") nextIndex = 0;
+        else if (event.key === "End") nextIndex = tabs.length - 1;
+        if (nextIndex >= 0) {
+          event.preventDefault();
+          const targetId = tabs[nextIndex].dataset.tabTarget;
+          if (targetId) activate(targetId, true);
+        }
+      });
+    });
+
+    copyBtn?.addEventListener("click", async () => {
+      const activePanel = panels.find((p) => !p.classList.contains("hidden"));
+      const text = activePanel?.dataset.copyText;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = "Copied";
+        copyBtn.dataset.copied = "true";
+        if (copyStatus) copyStatus.textContent = "Commands copied to clipboard.";
+        setTimeout(() => {
+          copyBtn.textContent = "Copy";
+          delete copyBtn.dataset.copied;
+          if (copyStatus) copyStatus.textContent = "";
+        }, 1600);
+      } catch {
+        copyBtn.textContent = "Failed";
+        if (copyStatus) copyStatus.textContent = "Could not copy to clipboard.";
+        setTimeout(() => {
+          copyBtn.textContent = "Copy";
+          if (copyStatus) copyStatus.textContent = "";
+        }, 1600);
+      }
+    });
+  });
+</script>
+
+<style>
+  .bx-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2.25rem;
+    padding: 2.5rem 0 1.25rem;
+    align-items: center;
+  }
+
+  @media (min-width: 60rem) {
+    .bx-hero {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      gap: 3rem;
+      padding: 3.25rem 0 1.75rem;
+    }
+  }
+
+  .bx-hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.15rem;
+  }
+
+  .bx-hero-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+    background: var(--bx-accent-soft);
+    border: 1px solid var(--bx-accent-border);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+  }
+
+  .bx-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--sl-color-accent);
+  }
+
+  .bx-hero h1 {
+    margin: 0;
+    font-size: clamp(2.15rem, 4.2vw, 3.1rem);
+    line-height: 1.1;
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    color: var(--sl-color-white);
+    max-width: 18ch;
+  }
+
+  .bx-hero-tagline {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.65;
+    color: var(--sl-color-gray-2);
+    max-width: 52ch;
+  }
+
+  .bx-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.35rem;
+  }
+
+  .bx-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.65rem 1.15rem;
+    border-radius: 8px;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .bx-btn-primary {
+    background: var(--sl-color-accent);
+    color: #ffffff;
+    border: 1px solid transparent;
+  }
+
+  .bx-btn-primary:hover {
+    background: var(--bx-accent-hover);
+    color: #ffffff;
+  }
+
+  .bx-btn-secondary {
+    background: var(--bx-surface-elevated);
+    color: var(--sl-color-white);
+    border: 1px solid var(--bx-border-strong);
+  }
+
+  .bx-btn-secondary:hover {
+    background: var(--bx-surface-hover);
+    border-color: var(--sl-color-gray-3);
+  }
+
+  .bx-btn-ghost {
+    background: transparent;
+    color: var(--sl-color-gray-2);
+    border: 1px solid transparent;
+    padding-inline: 0.65rem;
+  }
+
+  .bx-btn-ghost:hover {
+    color: var(--sl-color-white);
+  }
+
+  .bx-terminal-card {
+    border-radius: 12px;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--bx-code-bg);
+    box-shadow: var(--bx-shadow-md);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .bx-terminal-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    background: var(--bx-code-header);
+    border-bottom: 1px solid var(--sl-color-hairline);
+  }
+
+  .bx-terminal-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+  }
+
+  .bx-tab {
+    font-family: var(--sl-font);
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .bx-tab:hover {
+    color: var(--sl-color-white);
+  }
+
+  .bx-tab.active {
+    background: var(--bx-surface-elevated);
+    border-color: var(--sl-color-hairline);
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+
+  .bx-copy-btn {
+    font-family: var(--sl-font);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--bx-surface-elevated);
+    color: var(--sl-color-gray-2);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .bx-copy-btn:hover {
+    color: var(--sl-color-white);
+    border-color: var(--bx-border-strong);
+  }
+
+  .bx-copy-btn[data-copied="true"] {
+    color: var(--sl-color-text-accent);
+    border-color: var(--bx-accent-border);
+  }
+
+  .bx-terminal-body {
+    padding: 1.1rem 1.2rem;
+    overflow-x: auto;
+  }
+
+  .bx-terminal-body.hidden {
+    display: none;
+  }
+
+  .bx-terminal-body pre {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font-family: var(--sl-font-mono);
+    font-size: 0.81rem;
+    line-height: 1.85;
+  }
+
+  .bx-terminal-body code {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    color: var(--sl-color-white);
+  }
+
+  .bx-cmd-line {
+    display: flex;
+    gap: 0.65rem;
+    white-space: pre;
+  }
+
+  .bx-cmd-prompt {
+    color: var(--sl-color-text-accent);
+    user-select: none;
+    font-weight: 600;
+  }
+
+  .bx-cmd-text {
+    color: var(--sl-color-white);
+  }
+
+  .bx-terminal-note {
+    margin: 0.85rem 0 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    font-size: 0.78rem;
+    color: #94a3b8;
+  }
+
+  .bx-terminal-note a {
+    color: #f4a4b0;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+</style>

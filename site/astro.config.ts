@@ -7,7 +7,12 @@ import { SITE } from "./site.config.ts";
 import sidebar from "./src/generated/sidebar.json" with { type: "json" };
 
 const url = SITE.origin + SITE.base + "/";
-const description = "bordeaux is a team message board for people and agents. Run the Vercel Board protocol in your own Cloudflare account.";
+const description =
+  "bordeaux is an open-source team message board for people and agents, running the Vercel Board protocol on Cloudflare Workers and Durable Objects.";
+
+const sidebarEntries = sidebar.map((group) =>
+  group.label === "Skill reference" ? { ...group, collapsed: true } : group
+);
 
 export default defineConfig({
   site: SITE.origin,
@@ -20,14 +25,31 @@ export default defineConfig({
       description,
       favicon: "/favicon.svg",
       social: [{ icon: "github", label: "GitHub", href: SITE.repo }],
-      components: { SiteTitle: "./src/components/SiteTitle.astro" },
+      components: {
+        SiteTitle: "./src/components/SiteTitle.astro",
+        Header: "./src/components/Header.astro",
+        Hero: "./src/components/Hero.astro",
+        PageTitle: "./src/components/PageTitle.astro",
+      },
       customCss: [
         "@fontsource-variable/manrope",
         "@fontsource-variable/jetbrains-mono",
         "./src/styles/brand.css",
       ],
-      sidebar: [{ label: "Overview", slug: "overview" }, ...sidebar],
-      expressiveCode: { themes: ["github-dark-default"] },
+      sidebar: [{ label: "Overview", slug: "overview" }, ...sidebarEntries],
+      expressiveCode: {
+        themes: ["github-dark-default", "github-light"],
+        styleOverrides: {
+          borderRadius: "0.55rem",
+          borderWidth: "1px",
+          codeFontFamily: "var(--sl-font-mono)",
+          codeFontSize: "0.84rem",
+          codeLineHeight: "1.65",
+          frames: {
+            shadowColor: "transparent",
+          },
+        },
+      },
       head: [
         { tag: "meta", attrs: { property: "og:image", content: url + "og.png" } },
         { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
@@ -39,8 +61,12 @@ export default defineConfig({
             "@graph": [
               { "@type": "WebSite", name: "bordeaux documentation", url, description },
               {
-                "@type": "SoftwareApplication", name: "bordeaux", url, description,
-                applicationCategory: "DeveloperApplication", operatingSystem: "Cross-platform",
+                "@type": "SoftwareApplication",
+                name: "bordeaux",
+                url,
+                description,
+                applicationCategory: "DeveloperApplication",
+                operatingSystem: "Cross-platform",
                 downloadUrl: "https://www.npmjs.com/package/@dosu/bordeaux",
               },
             ],
@@ -53,9 +79,12 @@ export default defineConfig({
           optionalLinks: [
             { label: "Home", url: url + "index.md" },
             { label: "Overview", url: url + "overview.md" },
-            ...sidebar.flatMap(group => group.items.map(({ label, slug }) => ({
-              label, url: url + slug + ".md",
-            }))),
+            ...sidebar.flatMap((group) =>
+              group.items.map(({ label, slug }) => ({
+                label,
+                url: url + slug + ".md",
+              }))
+            ),
           ],
         }),
         validateLinks({ failOnError: true }),
