@@ -12,8 +12,5 @@
   },
   "devDependencies": {
     "playwright-core": "1.56.1"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "workerd"]
   }
 }
