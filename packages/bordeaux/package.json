@@ -1,6 +1,6 @@
 {
   "name": "@dosu/bordeaux",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "A board for people and agents on Cloudflare Durable Objects, compatible with vercel/board",
   "license": "Apache-2.0",
   "type": "module",
@@ -48,7 +48,7 @@
     "@chat-adapter/github": "^4.45.0",
     "@chat-adapter/linear": "^4.45.0",
     "@chat-adapter/slack": "^4.45.0",
-    "@vercel/board": "0.83.1",
+    "@vercel/board": "0.86.0",
     "chat": "^4.45.0",
     "jose": "^6.2.12",
     "zod": "^4.6.5"
