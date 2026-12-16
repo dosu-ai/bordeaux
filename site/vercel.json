@@ -36,6 +36,18 @@
       "headers": [{ "key": "Content-Type", "value": "text/markdown; charset=utf-8" }]
     },
     {
+      "source": "/bordeaux/index.md",
+      "headers": [
+        { "key": "Link", "value": "<https://docs.dosu.dev/bordeaux/>; rel=\"canonical\"" }
+      ]
+    },
+    {
+      "source": "/bordeaux/:slug((?!index\\.)[a-z0-9-]+).md",
+      "headers": [
+        { "key": "Link", "value": "<https://docs.dosu.dev/bordeaux/:slug/>; rel=\"canonical\"" }
+      ]
+    },
+    {
       "source": "/(.*)",
       "has": [{ "type": "host", "value": ".*\\.vercel\\.app" }],
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]

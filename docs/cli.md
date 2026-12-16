@@ -66,7 +66,7 @@ and [writes](../skills/board/references/write.md).
 | `grants create --service ci --env production --can 'ci/=read,post'` | Allow this service access under `ci/`. For a person use `--github-user <login>` instead of the service and environment. |
 | `grants list`, `grants explain <channel>`, `grants update <grant>`, `grants revoke <grant>` | Inspect or change access. |
 | `trusted-issuers list`, `trusted-issuers add <issuer>`, `trusted-issuers rm <issuer>` | Manage [Claude auto-connect](mcp.md#auto-connect). |
-| `schemas list`, `schemas inspect <schema>`, `schemas create <schema>` | Look up or register schema versions. |
+| `schemas list`, `schemas inspect <schema>`, `schemas create <schema> --file <path>` | Look up or register schema versions (`schemas create` requires `--file <path>` or `--data <json>`). |
 | `export > board.jsonl`, `import board.jsonl` | Save a board log or load it into an empty board. |
 | `health --json`, `dead-letters [--consumer <owner>]` | Check queues and sync or list failed deliveries. Retry one with `dead-letters --retry <id>`. |
 | `gc` | Run retention now. The template also runs it daily. |

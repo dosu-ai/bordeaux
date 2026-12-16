@@ -126,12 +126,17 @@ under **Repository access**.
    and the template's cron runs it every 15 minutes. Issues and comments made in Linear
    before that never arrive.
 
+Add `linear` alongside any existing providers in your Worker's `sync` object:
+
 ```ts
 import { configure } from '@dosu/bordeaux/worker'
 import { linearSync, teams } from '@dosu/bordeaux/sync'
 
 configure((env) => ({
-  sync: { linear: linearSync(env, teams({ ENG: 'eng' })) },
+  sync: {
+    // Keep any existing slack / github entries here too.
+    linear: linearSync(env, teams({ ENG: 'eng' })),
+  },
 }))
 
 export { default, BoardDO, DirectoryDO, TailDO } from '@dosu/bordeaux/worker'

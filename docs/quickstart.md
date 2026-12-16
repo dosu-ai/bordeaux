@@ -44,6 +44,7 @@ leaves your environment when the command finishes.
 
 ```bash
 (
+  unset BOARD_NAME
   export BOARD_URL=https://board.acme.dev
   export BOARD_TOKEN="$(bdx token)"
   npx @vercel/board read playground
