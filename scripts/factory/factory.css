@@ -164,17 +164,213 @@ nav button[aria-pressed='true'] {
   background: none;
   padding: 0 32px 0 12px;
 }
-#status,
 #windowLabel {
   padding-left: 34px;
-}
-#windowLabel {
   display: block;
   line-height: 38px;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#status,
+#scopes,
+#status button,
+#selection {
+  display: flex;
+  align-items: center;
+}
+#status {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#status button {
+  min-height: 40px;
+  border-radius: 7px;
+  padding: 0 10px;
+  gap: 7px;
+  color: var(--quiet);
+}
+#status [aria-pressed='true'],
+#status button:hover,
+#status:has(:popover-open) #statusButton {
+  color: var(--ink);
+}
+#scopes button,
+#statusChoices [aria-pressed='true'] {
+  font-weight: 600;
+}
+#status [data-filter='open'],
+#status [data-filter='claimed'] {
+  --accent-color: var(--jade);
+}
+#status [data-filter='closed'],
+#status [data-filter='completed'] {
+  --accent-color: var(--iris);
+}
+#status [data-filter='failed'],
+#status [data-filter='blocked'] {
+  --accent-color: var(--wine);
+}
+#status [aria-pressed='true'] svg,
+#statusChoices button svg {
+  color: var(--accent-color, var(--quiet));
+}
+.count {
+  font-size: 12px;
+  font-weight: 530;
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+  min-width: 21px;
+  line-height: 20px;
+  text-align: center;
+  background: color-mix(in srgb, var(--ink) 8%, var(--paper));
+  border-radius: 10px;
+  padding: 0 6px;
+}
+#scopes [aria-pressed='true'] .count {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 13%, var(--paper));
+}
+#scopes:after {
+  content: '';
+  height: 17px;
+  width: 1px;
+  margin: 0 4px;
+  background: var(--line);
+}
+#status #statusButton,
+#status #clearStatus {
+  justify-content: center;
+  min-width: 40px;
+}
+#selection {
+  gap: 7px;
+  color: var(--ink);
+}
+#scopes[hidden] ~ button {
+  background: var(--wash);
+}
+#scopes[hidden] + #statusButton {
+  border-radius: 8px 0 0 8px;
+}
+#status #clearStatus {
+  border-radius: 0 8px 8px 0;
+  border-left: 1px solid var(--line);
+}
+#statusChoices {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(264px, 100vw - 16px);
+  max-height: calc(100dvh - var(--menu-top) - 8px);
+  top: var(--menu-top);
+  padding: 5px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow:
+    0 8px 30px #0002,
+    0 2px 6px #0001;
+  overscroll-behavior: contain;
+}
+#statusTitle {
+  padding: 9px 11px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#status #statusChoices button {
+  width: 100%;
+  min-height: 37px;
+  color: var(--ink);
+  gap: 10px;
+}
+#statusChoices button[aria-pressed='true'],
+#status:has(:popover-open) #statusButton {
+  background: var(--wash);
+}
+#statusChoices button:before {
+  content: '';
+  width: 9px;
+  height: 5px;
+  margin-bottom: 4px;
+  border: solid transparent;
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+#statusChoices button[aria-pressed='true']:before {
+  border-color: currentColor;
+}
+#statusChoices .count {
+  margin-left: auto;
+  background: none;
+  padding: 0;
+  text-align: right;
+}
+#statusChoices [data-filter='all'],
+#statusChoices [data-filter='waiting'] {
+  position: relative;
+  margin-bottom: 11px;
+}
+#statusChoices [data-filter='all']::after,
+#statusChoices [data-filter='waiting']::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -6px;
+  height: 1px;
+  background: var(--line);
+}
+@media (max-width: 960px) {
+  #status button {
+    padding-inline: 6px;
+    gap: 5px;
+  }
+  #scopes:after {
+    margin: 0 2px;
+  }
+  #status #statusChoices button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+}
+
+@media (min-width: 741px) and (max-width: 880px), (max-width: 424px) {
+  #status button {
+    padding-inline: 5px;
+    gap: 4px;
+    min-height: 42px;
+  }
+  #scopes:after {
+    display: none;
+  }
+}
+@media (min-width: 741px) and (max-width: 880px), (max-width: 379px) {
+  #scopes svg {
+    display: none;
+  }
+}
+@media (max-width: 424px) {
+  #scopes button {
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  #scopes .count {
+    min-width: 18px;
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  #scopes svg {
+    width: 14px;
+  }
+}
+@media (max-width: 359px) {
+  #scopes {
+    font-size: 12px;
+  }
 }
 #windowPicker {
   width: min(348px, calc(100vw - 24px));
@@ -709,10 +905,9 @@ dialog .toolbar {
   }
 }
 @media (max-width: 380px) {
-  .controls svg {
+  #windowButton svg {
     display: none;
   }
-  #status,
   #windowLabel {
     padding-left: 11px;
   }

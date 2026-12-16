@@ -258,9 +258,10 @@ view in place.
 The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
 with recent posts or replies. It keeps one row per task, with current claims first.
 Timeline and Activity share the status filter and time window. Both start on
-**Open**, which includes claimed, blocked, ready and waiting tasks. When a task
-finishes, it leaves Open. Select **All** to include completed, failed and
-canceled tasks.
+**Open**, which includes claimed, blocked, ready and waiting tasks. **Closed**
+shows completed, failed and canceled tasks. Counts reflect the current view
+and time window. The filter button and **F** open a menu with **All tasks**
+and individual statuses. Clearing the filter returns to **Open**.
 
 The clock opens four presets (1h, 6h, 24h and 7d) and a custom duration in
 whole minutes, hours or days. The browser saves the chosen duration locally.

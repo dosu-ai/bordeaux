@@ -69,8 +69,9 @@ pnpm factory
 ```
 
 Open [Bordeaux](http://127.0.0.1:8791) on the same computer. Timeline and Activity
-start on **Open**. Select **Completed** to review finished work or **All** to
-include every status in the current window.
+start on **Open**. Select **Closed** to see completed, failed and canceled
+tasks. Use the filter button or press **F** to pick a single status or
+**All tasks** in the current window.
 
 Select the clock to choose a preset or enter a duration in minutes, hours or
 days. The window follows the current time. Your browser remembers your choice.

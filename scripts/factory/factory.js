@@ -4,9 +4,18 @@ const shapes = {
   claimed: '<circle cx="8" cy="8" r="6.3" stroke-dasharray="2 3"/><circle cx="8" cy="8" r="2" fill="currentColor"/>',
   completed: '<circle cx="8" cy="8" r="6.3"/><path d="m5 8 2 2 4-4"/>',
 }
+const filterIcons = {
+  open: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/>',
+  closed: shapes.completed,
+  all: '<path d="M6 3h8M6 8h8M6 13h8M2 3h.5M2 8h.5M2 13h.5"/>',
+  ready: '<circle cx="8" cy="8" r="6.25"/>',
+  waiting: '<circle cx="8" cy="8" r="6.25"/><path d="M8 4v4l3 2"/>',
+  failed: '<circle cx="8" cy="8" r="6.25"/><path d="m6 6 4 4m0-4-4 4"/>',
+  canceled: '<circle cx="8" cy="8" r="6.25"/><path d="m4 12 8-8"/>',
+}
 const icon = (name, size = 15) =>
   `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`
+    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${shapes[name] ?? filterIcons[name]}</svg>`
 const pixel = [
   ['00100100', '00111100', '01111110', '11011011', '11011011', '01111110', '00100100', '01100110'],
   ['00111100', '01111110', '11111111', '10011001', '11111111', '01111110', '01011010', '10000001'],
@@ -47,7 +56,9 @@ let threadRequest = 0
 const openStates = new Set(['claimed', 'blocked', 'ready', 'waiting'])
 function matching(rows, status) {
   if (status === 'all') return rows
-  return rows.filter((t) => (status === 'open' ? openStates.has(t.state) : t.state === status))
+  if (status === 'open') return rows.filter((t) => openStates.has(t.state))
+  if (status === 'closed') return rows.filter((t) => !openStates.has(t.state))
+  return rows.filter((t) => t.state === status)
 }
 
 function age(at) {
@@ -224,9 +235,99 @@ $('windowForm').addEventListener('submit', (event) => {
 })
 $('cancel').addEventListener('click', () => picker.close())
 for (const button of presets) button.addEventListener('click', () => setWindow(Number(button.dataset.minutes)))
-$('status').addEventListener('change', () => {
-  filter = $('status').value
+
+const choices = $('statusChoices')
+const filterButton = $('statusButton')
+const options = ['all', ...openStates, 'completed', 'failed', 'canceled']
+const filterLabel = (value) => (value === 'all' ? 'All tasks' : cap(value))
+
+for (const value of options) {
+  const button = document.createElement('button')
+  button.dataset.filter = value
+  choices.append(button)
+}
+const filters = $('status').querySelectorAll('[data-filter]')
+for (const button of filters) {
+  const value = button.dataset.filter
+  button.innerHTML = `${icon(value, 16)} ${filterLabel(value)} <span class="count"></span>`
+}
+
+function updateFilters(current) {
+  const counts = { all: current.length, open: 0, closed: 0 }
+  for (const task of current) {
+    counts[task.state] = (counts[task.state] ?? 0) + 1
+    counts[openStates.has(task.state) ? 'open' : 'closed']++
+  }
+  for (const button of filters) {
+    const value = button.dataset.filter
+    button.setAttribute('aria-pressed', String(filter === value))
+    button.querySelector('.count').textContent = counts[value] ?? 0
+  }
+  const specific = options.includes(filter)
+  $('scopes').hidden = specific
+  $('selection').hidden = $('clearStatus').hidden = !specific
+  if (specific) {
+    update('selection', filterLabel(filter) + ' <span class="count">' + (counts[filter] ?? 0) + '</span>')
+  }
+  filterButton.setAttribute(
+    'aria-label',
+    specific ? 'Filter by status, ' + $('selection').textContent : 'Filter by status',
+  )
+}
+
+$('status').addEventListener('click', (event) => {
+  const button = event.target.closest('button')
+  if (!button || button === filterButton) return
+  filter = button.dataset.filter ?? 'open'
+  choices.hidePopover()
   refreshView()
+  if (button === $('clearStatus')) $('scopes').querySelector('[aria-pressed=true]').focus()
+  else if (choices.contains(button)) filterButton.focus()
+})
+
+function positionChoices() {
+  const rect = filterButton.getBoundingClientRect()
+  choices.style.setProperty('--menu-top', rect.bottom + 6 + 'px')
+  const left = rect.right - choices.offsetWidth
+  choices.style.left = Math.max(8, Math.min(innerWidth - choices.offsetWidth - 8, left)) + 'px'
+}
+choices.addEventListener('beforetoggle', (event) => {
+  if (event.newState !== 'open') return
+  const selected = choices.querySelector('[aria-pressed=true]') ?? choices.querySelector('button')
+  for (const button of choices.querySelectorAll('button')) button.autofocus = button === selected
+  requestAnimationFrame(() => {
+    if (!choices.matches(':popover-open')) return
+    positionChoices()
+    selected.scrollIntoView({ block: 'nearest' })
+  })
+})
+window.addEventListener('resize', () => {
+  if (choices.matches(':popover-open')) positionChoices()
+})
+choices.addEventListener('focusout', (event) => {
+  if (event.relatedTarget && !choices.contains(event.relatedTarget) && event.relatedTarget !== filterButton)
+    choices.hidePopover()
+})
+choices.addEventListener('keydown', (event) => {
+  const buttons = [...choices.querySelectorAll('button')]
+  const i = buttons.indexOf(document.activeElement)
+  const targets = {
+    ArrowDown: (i + 1) % buttons.length,
+    ArrowUp: (i + buttons.length - 1) % buttons.length,
+    Home: 0,
+    End: buttons.length - 1,
+  }
+  if (!Object.hasOwn(targets, event.key)) return
+  event.preventDefault()
+  buttons[targets[event.key]].focus()
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'f' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+  if (document.querySelector('dialog[open]') || event.target.closest('input, textarea, select, [contenteditable]'))
+    return
+  event.preventDefault()
+  filterButton.focus()
+  filterButton.click()
 })
 
 function scale() {
@@ -310,15 +411,7 @@ function list() {
   const current = tasks.filter((t) =>
     feed ? t.history.some(activityInWindow) : t.state === 'claimed' || inWindow(t.lastAt),
   )
-  update(
-    'status',
-    ['open', ...states, 'all']
-      .map((s) => {
-        const count = matching(current, s).length
-        return `<option value="${s}" ${s === filter ? 'selected' : ''}>${cap(s)} · ${count}</option>`
-      })
-      .join(''),
-  )
+  updateFilters(current)
   const rows = matching(current, filter)
   if (feed) return activity(rows)
   scale()
