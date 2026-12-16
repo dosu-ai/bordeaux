@@ -72,15 +72,22 @@ const server = createServer(async (request, response) => {
     if (headers['x-factory'] !== 'read' || (headers['sec-fetch-site'] && headers['sec-fetch-site'] !== 'same-origin')) {
       return send(403, 'Open Factory on this computer.')
     }
-    if (url !== '/snapshot' && !/^\/messages\/[0-9]+$/.test(url)) return send(404, 'Unknown route')
+    const after = /^\/changes\/([0-9]{1,16})$/.exec(url)?.[1]
+    if (!after && url !== '/snapshot' && !/^\/messages\/[0-9]+$/.test(url)) return send(404, 'Unknown route')
     const bearer = await token().catch(() => null)
-    if (!bearer) return send(401, 'Run pnpm factory login ' + base + ' and refresh.')
+    if (!bearer) return send(401, 'Run pnpm factory login ' + base + ' to sign in.')
+    if (after) {
+      const page = await read('/events?after=' + after + '&wait=10&all=true', bearer)
+      const changed = page.events.some((e) => e.type.startsWith('task.') || e.type.startsWith('message.'))
+      return send(200, JSON.stringify({ cursor: page.cursor, changed }), 'application/json')
+    }
     if (url === '/snapshot') {
-      const [claimed, blocked, recent, changes] = await Promise.all([
+      // Capture the cursor first so a write during the task reads wakes the next wait.
+      const changes = await read('/events?last=100', bearer)
+      const [claimed, blocked, recent] = await Promise.all([
         read('/tasks?state=claimed&limit=100', bearer),
         read('/tasks?state=blocked&limit=100', bearer),
         read('/tasks?state=all&latest=true&limit=50', bearer),
-        read('/events?last=100', bearer),
       ])
       const tasks = new Map()
       for (const item of [...claimed.tasks, ...blocked.tasks, ...recent.tasks]) {
@@ -90,18 +97,23 @@ const server = createServer(async (request, response) => {
       // Keep only the events for these threads. The preview never needs raw event payloads.
       const events = changes.events
         .filter((e) => e.message && tasks.has(e.message.re ?? e.message.id))
-        .map(({ message, actor, type, createdAt }) => ({
+        .map(({ message, actor, type, createdAt, cursor }) => ({
           message,
           actor,
           type,
           createdAt,
+          cursor,
         }))
-      return send(200, JSON.stringify({ board: base, tasks: [...tasks.values()], events }), 'application/json')
+      return send(
+        200,
+        JSON.stringify({ cursor: changes.cursor, tasks: [...tasks.values()], events }),
+        'application/json',
+      )
     }
     const { message, replies } = await read(url + '?limit=100', bearer)
     return send(200, JSON.stringify({ message, replies }), 'application/json')
   } catch (error) {
-    if (error.cause === 401) return send(401, 'Run pnpm factory login ' + base + ' and refresh.')
+    if (error.cause === 401) return send(401, 'Run pnpm factory login ' + base + ' to sign in.')
     if (error.cause === 403) return send(403, 'This sign-in cannot read the requested board data.')
     return send(502, 'Could not read the board. Try refreshing.')
   }

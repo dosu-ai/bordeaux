@@ -18,9 +18,13 @@ it('shows the newest copy of a task and its thread without forwarding other boar
     const message = { id: '2', version: 3, task: { state: 'claimed' } }
     const reply = { id: '4', re: '2', text: 'Fixed' }
     response.setHeader('content-type', 'application/json')
+    if (route.pathname === '/events' && route.searchParams.has('after')) {
+      return response.end(JSON.stringify({ cursor: '8', events: [{ type: 'message.posted', message: reply }] }))
+    }
     if (route.pathname === '/events')
       return response.end(
         JSON.stringify({
+          cursor: '7',
           events: [
             { message: reply, payload: {} },
             { message: { id: '7', text: 'unrelated' }, payload: {} },
@@ -63,10 +67,16 @@ it('shows the newest copy of a task and its thread without forwarding other boar
     const snapshot = await response.text()
     expect(snapshot).not.toMatch(/preview-test-token|unrelated/)
     expect(JSON.parse(snapshot)).toMatchObject({
-      board: base,
+      cursor: '7',
       tasks: [{ message: { id: '2', version: 3 } }],
       events: [{ message: { id: '4' } }],
     })
+    expect((await fetch(url + '/changes/7')).status).toBe(403)
+    expect((await fetch(url + '/changes/7?wait=300', { headers })).status).toBe(404)
+    const changes = await fetch(url + '/changes/7', { headers })
+    expect(changes.status).toBe(200)
+    expect(await changes.json()).toEqual({ cursor: '8', changed: true })
+    expect(requests).toContain('GET /events?after=7&wait=10&all=true')
     expect(await (await fetch(url + '/messages/2', { headers })).json()).toMatchObject({ replies: [{ text: 'Fixed' }] })
     expect(requests.every((request) => request.startsWith('GET '))).toBe(true)
   } finally {

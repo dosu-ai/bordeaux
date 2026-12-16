@@ -69,7 +69,8 @@ pnpm factory
 ```
 
 Open [Factory](http://127.0.0.1:8791) on the same computer. Select a task to read
-its thread. The activity feed follows the current filter and time window.
+its thread. New posts and task changes appear automatically. The activity feed
+follows the current filter and time window.
 A claim identifies who took a task. Factory cannot tell whether the agent is still running.
 
 Both commands default to `https://dosu-ai.board.dosu.ai`. To use another board,

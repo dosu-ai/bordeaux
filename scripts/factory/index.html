@@ -6,71 +6,42 @@
   <link rel="stylesheet" href="/factory.css" />
   <script src="/factory.js" defer></script>
 
-  <main>
-    <header class="bar">
+  <main data-view="tasks">
+    <header>
       <div class="brand">
         <svg viewBox="0 0 26 30" width="23" height="27" fill="none" aria-hidden="true">
           <path d="M4 2h18l1 8c1 7-4 10-10 10S2 17 3 10z" stroke="var(--wine)" stroke-width="2.1" />
           <path d="M3 9C9 4 16 15 23 8c1 7-3 12-10 12S2 16 3 9" fill="var(--wine)" />
           <path d="M13 20v7m-6 1h12" stroke="var(--wine)" stroke-linecap="round" stroke-width="2.1" />
         </svg>
-        <strong>bordeaux</strong>
-        <span class="slash org" hidden>/</span>
-        <span class="org" id="org"></span>
+        <h1>Factory</h1>
       </div>
-      <div class="controls">
-        <span class="updated" id="updated"></span>
-        <button class="btn" id="refresh">Refresh</button>
-      </div>
+      <nav aria-label="Factory views">
+        <button data-view="tasks" aria-pressed="true">Tasks</button>
+        <button data-view="feed" aria-pressed="false">Activity</button>
+      </nav>
     </header>
-    <div class="titlebar">
-      <h1>Factory</h1>
-      <div class="flex range">
-        <label for="range">Timeline</label>
-        <select id="range">
-          <option value="1" selected>Last hour</option>
-          <option value="24">Last 24 hours</option>
-          <option value="168">Last 7 days</option>
-        </select>
-      </div>
-    </div>
-    <div id="error" role="alert" hidden></div>
-    <div id="filters" class="filters" role="group" aria-label="Filter by task state"></div>
-    <div class="layout" hidden>
-      <section class="panel" aria-label="Agent timeline">
-        <div class="ruler">
-          <span>Actor</span>
-          <span>Task</span>
-          <div id="scale" class="scale"></div>
-        </div>
-        <div id="lanes"></div>
-        <div class="legend">
-          <span>
-            <i class="key band"></i>
-            Claim period
-          </span>
-          <span>
-            <i class="key dot"></i>
-            Update
-          </span>
-          <span>
-            <i class="key tail blocked"></i>
-            Blocked
-          </span>
-          <span id="doneKey"></span>
-        </div>
+    <div id="error" role="status" hidden></div>
+    <div class="layout">
+      <section id="tasks" aria-label="Board tasks">
+        <div id="filters" role="group" aria-label="Task status"></div>
+        <div id="lanes"><p class="empty">Loading tasks…</p></div>
       </section>
-      <aside id="side">
-        <div id="switch" class="switch" role="group" aria-label="Details"></div>
-        <div class="detail" id="detail"></div>
+      <aside id="side" aria-label="Activity and task details">
+        <div class="toolbar" id="feedTools">
+          <h2>Activity</h2>
+          <div class="range" role="group" aria-label="Activity window">
+            <button data-hours="1" aria-pressed="true" aria-label="Last hour">1h</button>
+            <button data-hours="24" aria-pressed="false" aria-label="Last 24 hours">24h</button>
+            <button data-hours="168" aria-pressed="false" aria-label="Last 7 days">7d</button>
+          </div>
+        </div>
+        <div class="toolbar" id="threadTools" hidden>
+          <button id="back"></button>
+          <span id="threadId"></span>
+        </div>
+        <div id="detail"></div>
       </aside>
     </div>
-    <footer>
-      <p id="connection">Connecting to the board…</p>
-      <p>
-        Factory shows up to 100 claimed and 100 blocked tasks plus the 50 most recent task threads. The timeline uses
-        the last 100 board events. A claim records who took a task. The agent may have stopped since its last update.
-      </p>
-    </footer>
   </main>
 </html>
