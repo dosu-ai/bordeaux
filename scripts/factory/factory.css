@@ -673,6 +673,9 @@ section,
 .run {
   display: flex;
 }
+.run + .run {
+  box-shadow: -2px 0 var(--paper);
+}
 .bar {
   container-type: inline-size;
   background: var(--c);
