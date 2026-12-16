@@ -28,6 +28,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
+      # Uses the Chrome preinstalled on ubuntu-latest.
+      - run: node --test scripts/factory/*.test.mjs
       # Every group must pass, sync included: a fresh `cf dev` board per run.
       - run: pnpm --filter @dosu/bordeaux conformance --groups core,paging,search,schedules,tasks,inbox,grants,schemas,attachments,watchers,sync,typing
       # The same against a hosted team at its own subdomain (spec 09).
