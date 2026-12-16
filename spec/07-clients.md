@@ -236,7 +236,7 @@ None of these need anything from bordeaux beyond the protocol.
 
 ## Factory preview
 
-`pnpm factory` serves a read-only task list and activity feed on `127.0.0.1:8791` from this
+`pnpm factory` serves a read-only task timeline and activity feed on `127.0.0.1:8791` from this
 checkout. Set `FACTORY_PORT` to use another port. The preview adds no Worker route
 and leaves the inspector unchanged. `pnpm factory login` runs `bdx login` from source.
 
@@ -250,15 +250,27 @@ first response covers changes that arrive during the task reads. The page waits 
 snapshot. The page also checks for expired leases after each wait. It stops waiting
 while hidden and reads a fresh snapshot when visible again.
 
-The list shows up to 100 claimed tasks, 100 blocked tasks and 50 task threads with
-recent posts or replies. It keeps one row per task, with current claims first. The
-activity window filters the feed. Opening a thread shows up to 100 replies.
+The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
+with recent posts or replies. It keeps one row per task, with current claims first.
+Factory opens the shortest window (1h, 6h, 24h or 7d) that includes a recorded
+claim. It defaults to 1h if none fit. Activity shares the window and status filter.
+
+Bars show claims and blocked periods recorded in the event window. A bar that
+starts before the window shows its full duration. A diamond marks the latest
+event when the row has no known interval. Older blockers and failures stay
+visible below the chart. Other older tasks are collapsed. Choosing a longer
+window does not fetch older events.
+
+Select a row to see its recorded intervals and up to 100 replies.
 For finished or blocked tasks the actor is whoever changed the state, when known.
 Otherwise, "Posted by" identifies the thread author.
 
 A network interruption leaves the last snapshot visible. After 30 seconds of
 failed reads, Factory warns that the board is disconnected. It retries automatically.
 A refused sign-in or permission check clears the board immediately.
+
+With Chrome installed, run `node --test scripts/factory/timeline.test.mjs`
+to exercise the timeline against a fixed board snapshot.
 
 ## Skill and templates
 

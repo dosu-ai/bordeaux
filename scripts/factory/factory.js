@@ -3,7 +3,6 @@ const shapes = {
   blocked: '<circle cx="8" cy="8" r="6.3"/><path d="M6.4 6v4m3.2-4v4"/>',
   claimed: '<circle cx="8" cy="8" r="6.3" stroke-dasharray="2 3"/><circle cx="8" cy="8" r="2" fill="currentColor"/>',
   completed: '<circle cx="8" cy="8" r="6.3"/><path d="m5 8 2 2 4-4"/>',
-  back: '<path d="M14 8H2m5-5L2 8l5 5"/>',
 }
 const icon = (name, size = 15) =>
   `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -20,7 +19,7 @@ function bot(i) {
   const path = pixel[i]
     .map((r, y) => Array.from(r, (v, x) => (v === '1' ? 'M' + x + ' ' + y + 'h1v1h-1z' : '')).join(''))
     .join('')
-  const color = ['wine', 'jade', 'iris', 'jade', 'iris', 'wine'][i]
+  const color = ['wine', 'iris', 'iris', 'wine', 'jade', 'jade'][i]
   return `<span class="avatar" style="--bot:var(--${color})"><svg aria-hidden="true" width="20" height="20"
     viewBox="-1 -1 10 10" fill="currentColor"><path d="${path}"/></svg></span>`
 }
@@ -36,13 +35,13 @@ const stamp = (timestamp) => day(timestamp) + ' ' + clock(timestamp)
 const stateLabel = (s) => '<span class="state ' + s + '">' + (shapes[s] ? icon(s, 13) : '') + cap(s) + '</span>'
 const main = document.querySelector('main')
 const base = new URL('.', document.currentScript.src)
-const mobile = matchMedia('(max-width: 880px)')
+const dialog = document.querySelector('dialog')
 let tasks = []
 let filter = 'all'
 let selected
-let hours = 1
+let hours
 let now = Date.now()
-let returnView = 'tasks'
+let opener
 let threadRequest = 0
 const visible = () => tasks.filter((t) => filter === 'all' || t.state === filter)
 
@@ -95,13 +94,15 @@ function summarize({ message, last, replies }, events) {
     message,
     replies,
     lastAt,
+    stateAt: !unclaimed && end && Date.parse(end.createdAt),
     reason,
-    summary: expired ? 'Lease expired' : reason || last?.text || '',
+    expired:
+      expired || (state === 'ready' && history.findLast((e) => e.type.startsWith('task.'))?.type === 'task.expired'),
   }
 }
 
 function avatar(actor) {
-  return bot(Array.from(actor).reduce((sum, c) => sum + c.charCodeAt(0), 0) % pixel.length)
+  return bot(Array.from(actor).reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 0) % pixel.length)
 }
 
 function time(at) {
@@ -114,8 +115,110 @@ function update(id, html) {
   if (rendered.get(box) === html) return
   rendered.set(box, html)
   const focus = document.activeElement
+  const restore = box.contains(focus) && focus.id
+  const expanded = box.querySelector('#older')?.open
   box.innerHTML = html
-  if (focus.id) $(focus.id)?.focus({ preventScroll: true })
+  if (expanded && $('older')) $('older').open = true
+  if (restore) $(restore)?.focus({ preventScroll: true })
+}
+
+const start = () => now - hours * 3600000
+const position = (at) => (100 * (at - start())) / (now - start())
+
+function duration(ms) {
+  const minutes = Math.floor(ms / 60000)
+  if (!minutes) return ms < 1000 ? 'under 1s' : Math.floor(ms / 1000) + 's'
+  if (minutes < 60) return minutes + 'm ' + Math.floor((ms / 1000) % 60) + 's'
+  return Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm'
+}
+
+// A post, renewal or assignment doesn't establish either end of a claim.
+function intervals(t) {
+  const result = []
+  let open
+  function finish(at, state = open?.type) {
+    if (open && at >= open.at && open.at <= now) {
+      result.push({ ...open, end: Math.min(now, at), state })
+    }
+    open = undefined
+  }
+  for (const e of t.history) {
+    if (!e.type.startsWith('task.')) continue
+    const at = Date.parse(e.createdAt)
+    const type = e.type.slice(5)
+    if (type === 'claimed' || type === 'blocked') {
+      if (type === 'blocked' && open?.type === 'claimed') finish(at)
+      open = { at, type }
+    } else if (type === 'unblocked' || type === 'canceled') {
+      if (open?.type === 'blocked' || type === 'canceled') finish(at)
+      open = undefined
+    } else if (['released', 'expired', 'failed', 'completed'].includes(type) && open?.type === 'claimed') {
+      finish(at, type === 'completed' ? 'completed' : 'claimed')
+    }
+  }
+  if (open && open.type === t.state) finish(now)
+  else if (open?.type === 'claimed' && t.expired && t.message.task.claim)
+    finish(Date.parse(t.message.task.claim.until), 'claimed')
+  return result
+}
+
+function selectWindow(value) {
+  hours = value
+  for (const button of document.querySelectorAll('.range button')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.hours) === hours))
+  }
+}
+
+function scale() {
+  const steps = hours === 168 ? 7 : 6
+  $('tasks').style.setProperty('--step', 100 / steps + '%')
+  const ticks = Array.from({ length: steps }, (_, i) => {
+    const at = start() + ((now - start()) * i) / steps
+    return `<span style="left:${position(at)}%" title="${stamp(at)}">${hours === 168 ? day(at) : clock(at)}</span>`
+  })
+  update('ruler', `<span class="heading">Task &amp; agent</span><div class="axis">${ticks.join('')}<b>Now</b></div>`)
+}
+
+function spanTitle({ at, end, type }) {
+  const label = cap(type) + ' · ' + stamp(at)
+  return end === now ? label + ' – now' : label + ' – ' + stamp(end) + ' · ' + duration(end - at)
+}
+
+function track(t, spans) {
+  const bars = spans.map((span) => {
+    const { at, end, type, state } = span
+    const title = spanTitle(span)
+    const left = Math.max(0, position(at))
+    return `<span class="bar ${state} ${left > 50 ? 'late' : ''}" title="${title}"
+        style="left:min(${left}%,100% - 3px);width:${position(end) - left}%">
+      <span class="sr">${title}</span>
+      <span aria-hidden="true" class="elapsed"><span>${cap(type)} · </span>${duration(end - at)}</span>
+    </span>`
+  })
+  if (!bars.length && t.lastAt >= start() && t.lastAt <= now) {
+    const title = 'Last event · ' + stamp(t.lastAt)
+    bars.push(
+      `<span class="point" style="left:clamp(6px,${position(t.lastAt)}%,100% - 6px)" title="${title}"><span class="sr">${title}</span></span>`,
+    )
+  }
+  return `<span class="track">${bars.join('')}</span>`
+}
+
+function lane(t, spans) {
+  const timing = t.stateAt ? time(t.stateAt) : ''
+  const name = escapeText(t.message.text || 'Task #' + t.id)
+  const blocked = t.state === 'blocked' || t.state === 'failed'
+  const note = blocked && t.reason ? escapeText(t.reason) : ''
+  return `<button id="task-${t.id}" class="lane ${t.state}" data-task="${t.id}" aria-haspopup="dialog">
+    <span class="label">${avatar(t.actor)}
+      <span class="subject" title="${name}">${name}</span>
+      <span class="by"><span>#${t.id}</span><b>${t.showAuthor ? 'Posted by ' : ''}${escapeText(t.actor)}</b>
+        ${stateLabel(t.state)}${t.expired ? 'Lease expired' : timing}
+      </span>
+      ${spans && note ? '<span class="summary">' + note + '</span>' : ''}
+    </span>
+    ${spans ? track(t, spans) : '<span class="context">' + (note || escapeText(t.reason || '') || time(t.lastAt)) + '</span>'}
+  </button>`
 }
 
 function list() {
@@ -129,19 +232,38 @@ function list() {
       })
       .join(''),
   )
+  if (!hours) {
+    const recentClaim = Math.max(
+      ...tasks.flatMap((t) =>
+        intervals(t)
+          .filter((s) => s.type === 'claimed')
+          .map((s) => s.end),
+      ),
+    )
+    selectWindow([1, 6, 24, 168].find((h) => recentClaim >= now - h * 3600000) ?? 1)
+  }
+  if (main.dataset.view === 'feed') {
+    activity()
+    return
+  }
+  scale()
+  const recent = []
+  const blockers = []
+  const older = []
+  for (const t of visible()) {
+    const spans = intervals(t).filter((s) => s.end > start())
+    if (t.lastAt >= start() || t.state === 'claimed' || spans.some((s) => s.type === 'claimed' || s.at >= start())) {
+      recent.push(lane(t, spans))
+    } else if (t.state === 'blocked' || t.state === 'failed') blockers.push(lane(t))
+    else older.push(lane(t))
+  }
   update(
     'lanes',
-    visible()
-      .map(
-        (t) => `
-    <button id="task-${t.id}" class="lane ${t.state}" data-task="${t.id}" aria-pressed="${selected === t.id}" aria-controls="detail">
-      <span class="by">${avatar(t.actor)}<b>${t.showAuthor ? 'Posted by ' : ''}${escapeText(t.actor)}</b><span>#${t.id}</span>${time(t.lastAt)}</span>
-      ${stateLabel(t.state)}
-      <span class="subject">${escapeText(t.message.text || 'Task #' + t.id)}</span>
-      ${t.summary ? `<span class="summary">${escapeText(t.summary)}</span>` : ''}
-    </button>`,
-      )
-      .join('') || '<p class="empty">No tasks match this filter.</p>',
+    (recent.join('') || '<p class="empty">No recent tasks in this window.</p>') +
+      (blockers.length ? `<h3>Needs attention · ${blockers.length}</h3>${blockers.join('')}` : '') +
+      (older.length
+        ? `<details id="older"><summary id="older-toggle">Outside this window · ${older.length}</summary>${older.join('')}</details>`
+        : ''),
   )
 }
 
@@ -151,7 +273,7 @@ function activity() {
     .filter(({ e }) => Date.parse(e.createdAt) >= now - hours * 3600000 && e.type !== 'task.created')
     .sort((a, b) => Date.parse(b.e.createdAt) - Date.parse(a.e.createdAt) || Number(b.e.cursor) - Number(a.e.cursor))
   update(
-    'detail',
+    'feed',
     events
       .map(({ t, e }) => {
         const post = e.type === 'message.posted'
@@ -159,7 +281,7 @@ function activity() {
         const actor = e.actor?.handle ?? 'board'
         const body = post ? e.message.text : (e.type === 'task.' + t.state && t.reason) || t.message.text
         const key = escapeText(e.cursor ?? 'post-' + e.message.id)
-        return `<button class="event" id="event-${key}" data-task="${t.id}">
+        return `<button class="event" aria-haspopup="dialog" id="event-${key}" data-task="${t.id}">
      <span class="by">${avatar(actor)}<b>${escapeText(actor)}</b>${time(Date.parse(e.createdAt))}</span>
      <span class="action">${escapeText(action)} #${t.id}</span>
      <span class="excerpt">${escapeText(body)}</span>
@@ -183,8 +305,7 @@ async function thread(task) {
   const current = ++threadRequest
   detailController?.abort()
   detailController = new AbortController()
-  $('threadId').textContent = '#' + task.id
-  $('back').innerHTML = icon('back') + (mobile.matches && returnView === 'tasks' ? 'Tasks' : 'Activity')
+  $('threadId').textContent = 'Task #' + task.id
   const box = $('detail')
   if (box.dataset.task !== task.id) {
     box.dataset.task = task.id
@@ -201,6 +322,9 @@ async function thread(task) {
     }
     const info =
       task.reason || (task.state === 'claimed' ? 'Claim expires ' + stamp(task.message.task.claim.until) : '')
+    const timings = intervals(task)
+      .map((span) => '<li>' + spanTitle(span) + '</li>')
+      .join('')
     const count =
       (task.replies > 100 ? 'Latest 100 of ' : '') + task.replies + (task.replies === 1 ? ' reply' : ' replies')
     const rows = replies
@@ -218,6 +342,7 @@ async function thread(task) {
      <p class="meta">${escapeText(message.channel)} · Posted by ${escapeText(message.author?.handle ?? message.by.actor)} · ${stamp(message.createdAt)}</p>
      ${task.state === 'claimed' ? `<p>Claimed by ${escapeText(task.actor)}</p>` : ''}
      ${info ? `<p class="reason">${escapeText(info)}</p>` : ''}
+     ${timings ? '<ul class="timings">' + timings + '</ul>' : ''}
      <h3>${count}</h3>${rows.join('')}</div>`,
     )
   } catch (error) {
@@ -233,70 +358,53 @@ async function thread(task) {
 }
 
 function render() {
-  const task = tasks.find((t) => t.id === selected)
-  if (!task && selected) {
-    selected = undefined
-    main.dataset.view = returnView
-  }
-  for (const button of document.querySelectorAll('nav button'))
-    button.setAttribute('aria-pressed', String(button.dataset.view === main.dataset.view))
   list()
-  $('feedTools').hidden = !!task
-  $('threadTools').hidden = !task
+  if (!selected) return
+  const task = tasks.find((t) => t.id === selected)
   if (task) thread(task)
-  else {
-    threadRequest++
-    detailController?.abort()
-    delete $('detail').dataset.task
-    activity()
-  }
+  else dialog.close()
 }
 
-let scrollTop = 0
-function show(view, id) {
-  if (id) {
-    returnView = main.dataset.view === 'feed' ? 'feed' : 'tasks'
-    if (!mobile.matches || returnView === 'tasks') scrollTop = $('lanes').scrollTop
-  }
-  selected = id
-  main.dataset.view = view
-  render()
-  if (view === 'tasks') $('lanes').scrollTop = scrollTop
-  $('detail').scrollTop = 0
-}
+dialog.addEventListener('close', () => {
+  main.querySelector('header').after($('error'))
+  selected = undefined
+  threadRequest++
+  detailController?.abort()
+  delete $('detail').dataset.task
+  $('detail').replaceChildren()
+  const trigger = $(opener)
+  if (trigger) trigger.focus({ preventScroll: true })
+  else document.querySelector('nav [aria-pressed=true]').focus()
+})
 
 document.addEventListener('click', (e) => {
+  if (e.target === dialog) {
+    const rect = dialog.getBoundingClientRect()
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+      dialog.close()
+  }
   const button = e.target.closest('button')
   if (!button) return
   const { filter: next, task, hours: windowHours, view } = button.dataset
-  if (next) {
-    filter = next
-    scrollTop = 0
-    show('tasks')
-  } else if (windowHours) {
-    hours = Number(windowHours)
-    for (const b of document.querySelectorAll('[data-hours]')) b.setAttribute('aria-pressed', String(b === button))
-    activity()
-    $('detail').scrollTop = 0
-  } else if (task) {
-    if (button.closest('#detail')) main.dataset.view = 'feed'
-    show('thread', task)
-    $('back').focus({ preventScroll: true })
-  } else if (view) show(view)
-  else if (button.id === 'back') back()
-})
-
-function back() {
-  const id = selected
-  show(returnView)
-  if (!mobile.matches || returnView === 'tasks') $('task-' + id)?.focus({ preventScroll: true })
-  else document.querySelector('nav [data-view="feed"]').focus()
-}
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && selected) back()
-})
-mobile.addEventListener('change', () => {
-  if (selected) render()
+  if (button.id === 'close') return dialog.close()
+  if (task) {
+    selected = task
+    opener = button.id
+    thread(tasks.find((t) => t.id === task))
+    dialog.querySelector('.toolbar').after($('error'))
+    dialog.showModal()
+    return
+  }
+  if (next) filter = next
+  if (windowHours) selectWindow(Number(windowHours))
+  if (view) {
+    main.dataset.view = view
+    $('tasks').hidden = view !== 'tasks'
+    $('feed').hidden = view !== 'feed'
+    for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b === button))
+  }
+  list()
+  $(main.dataset.view).scrollTop = 0
 })
 
 let controller, warning
@@ -321,7 +429,7 @@ async function follow(signal) {
         const lapsed = tasks.some((t) => t.state === 'claimed' && Date.parse(t.message.task.claim.until) <= now)
         if (!page.changed && !lapsed) {
           for (const el of document.querySelectorAll('time')) el.textContent = age(Date.parse(el.dateTime))
-          if (!selected) activity()
+          list()
           continue
         }
       }
@@ -343,6 +451,8 @@ async function follow(signal) {
       cursor = undefined
       if ([401, 403].includes(error.cause)) {
         tasks = []
+        update('lanes', '')
+        update('feed', '')
         render()
         clearTimeout(warning)
         $('error').textContent = error.message
