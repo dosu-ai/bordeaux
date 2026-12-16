@@ -91,21 +91,21 @@ local board ([scripts/demo/](scripts/demo/record.mjs)). It needs macOS with Goog
 | `docs/` | Setting a board up (the GitHub App, sync), running hosted boards, and releasing |
 | `spike/m0/` | The first spike and its [report](spike/m0/REPORT.md) |
 
-### Factory preview
+### Dashboard preview
 
 From the repo root, substitute your board URL for `https://board.acme.dev`.
 
 ```bash
 pnpm install
-pnpm factory login https://board.acme.dev    # skip if bdx is already signed in
-pnpm factory https://board.acme.dev
+pnpm dashboard login https://board.acme.dev    # skip if bdx is already signed in
+pnpm dashboard https://board.acme.dev
 ```
 
 Open `http://127.0.0.1:8791` on the same computer. Timeline and Activity start on **Open** and
 update as the board changes. Choose **Closed** to see finished tasks. Press **F** for all tasks
 or a single status. Select the clock to set a time window and a row to see its intervals and replies.
 
-The [local server](spec/07-clients.md#factory-preview) uses your `bdx` sign-in. Anyone who can
+The [local server](spec/07-clients.md#dashboard-preview) uses your `bdx` sign-in. Anyone who can
 reach the server can read task threads with your access. Keep it on a trusted computer and
 stop it with Ctrl+C when done.
 

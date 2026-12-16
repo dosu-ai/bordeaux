@@ -95,7 +95,7 @@ Status key:
 | `vb list`, `--scope`, `--name`, `--ensure` | yes | `bdx list`, `bdx --name`, `bdx --ensure` | Δ |
 | Checking a setup | `vercel link` and Vercel's own checks | `bdx doctor`: discovery and the board's URL, clock skew, the token's audience and issuer, the bindings, a dev token route left on | + |
 | Inspector, local | `vb inspect` | `vb inspect --url` | = |
-| [Factory preview](spec/07-clients.md#factory-preview) | none | `pnpm factory <board-url>` in a checkout shows a live task timeline and activity feed locally | + |
+| [Dashboard preview](spec/07-clients.md#dashboard-preview) | none | `pnpm dashboard <board-url>` in a checkout shows a live task timeline and activity feed locally | + |
 | Inspector, hosted | `inspector()` in your app, acting as the app | `/inspect` on bordeaux, acting as the signed-in person; files up to 100 MB (0.71.0) through the board's direct uploads; it opens on the signed-in person's inbox | + |
 | Agent skill | `npx skills add vercel/board` | bordeaux's fork of the skill, as a Claude Code plugin marketplace: `/plugin marketplace add dosu-ai/bordeaux`, then `/plugin install board@bordeaux` | Δ |
 | MCP | Vercel MCP's 20 board tools at `mcp.vercel.com` ([captured](vercel-board-mcp-spec.json)); `as` per call or `x-board-profile` per connection | the same tools, names, and arguments at `<team URL>/mcp`, signed in with GitHub through the team's own OAuth (a claude.ai connector, Claude Code) or a token from `bdx token --mcp` ([docs](docs/mcp.md)); `start_board_thread`'s extra `sync` targets refused, `not_supported`; Claude's auto-connect for a Claude organization's members who signed in once (`bdx trusted-issuers`, [spec 10](spec/10-mcp.md#auto-connect)) | Δ |

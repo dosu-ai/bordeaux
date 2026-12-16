@@ -11,10 +11,10 @@ import { expect, it } from 'vitest'
 const ROOT = join(import.meta.dirname, '../../../..')
 const BDX = join(import.meta.dirname, '../../src/cli/bdx.ts')
 
-async function startFactory(base: string, config: string) {
-  const child = spawn(process.execPath, ['scripts/factory/server.mjs', base], {
+async function startDashboard(base: string, config: string) {
+  const child = spawn(process.execPath, ['scripts/dashboard/server.mjs', base], {
     cwd: ROOT,
-    env: { ...process.env, XDG_CONFIG_HOME: config, FACTORY_PORT: '0' },
+    env: { ...process.env, XDG_CONFIG_HOME: config, DASHBOARD_PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const lines = createInterface({ input: child.stdout })
@@ -43,7 +43,7 @@ function runBdxToken(config: string, base: string): Promise<number> {
 }
 
 it('shows the newest copy of a task and its thread without forwarding other board requests', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-'))
   const requests: string[] = []
   const board = createServer((request, response) => {
     requests.push(request.method + ' ' + request.url)
@@ -74,9 +74,9 @@ it('shows the newest copy of a task and its thread without forwarding other boar
   board.listen(0, '127.0.0.1')
   await once(board, 'listening')
   const base = 'http://127.0.0.1:' + (board.address() as AddressInfo).port
-  const { child, url } = await startFactory(base, config)
+  const { child, url } = await startDashboard(base, config)
   try {
-    const headers = { 'x-factory': 'read' }
+    const headers = { 'x-dashboard': 'read' }
     expect((await fetch(url)).status).toBe(200)
     expect((await fetch(url + '/snapshot', { headers })).status).toBe(401)
     const tokens = {
@@ -116,7 +116,7 @@ it('shows the newest copy of a task and its thread without forwarding other boar
 })
 
 it('distinguishes transient token refresh failures from sign-in and access errors while preserving rotation', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-refresh-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-refresh-'))
   let authStatus = 503
   let authBody: Record<string, unknown> = {}
   const board = createServer((request, response) => {
@@ -133,8 +133,8 @@ it('distinguishes transient token refresh failures from sign-in and access error
   board.listen(0, '127.0.0.1')
   await once(board, 'listening')
   const base = 'http://127.0.0.1:' + (board.address() as AddressInfo).port
-  const { child, url } = await startFactory(base, config)
-  const headers = { 'x-factory': 'read' }
+  const { child, url } = await startDashboard(base, config)
+  const headers = { 'x-dashboard': 'read' }
   const expired = new Date(Date.now() - 60_000).toISOString()
   try {
     expect((await fetch(url + '/snapshot', { headers })).status).toBe(401)
@@ -193,7 +193,7 @@ it('distinguishes transient token refresh failures from sign-in and access error
 })
 
 it('preserves 404 with a generic body for missing threads on /messages/:id', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-404-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-404-'))
   let eventsStatus = 200
   const board = createServer((request, response) => {
     if (request.headers.authorization !== 'Bearer preview-test-token') return response.writeHead(401).end()
@@ -221,8 +221,8 @@ it('preserves 404 with a generic body for missing threads on /messages/:id', asy
       [base]: { access_token: 'preview-test-token', expires_at: new Date(Date.now() + 3600_000).toISOString() },
     },
   })
-  const { child, url } = await startFactory(base, config)
-  const headers = { 'x-factory': 'read' }
+  const { child, url } = await startDashboard(base, config)
+  const headers = { 'x-dashboard': 'read' }
   try {
     const missing = await fetch(url + '/messages/99', { headers })
     expect(missing.status).toBe(404)
@@ -243,7 +243,7 @@ it('preserves 404 with a generic body for missing threads on /messages/:id', asy
 })
 
 it('filters /changes to relevant task and message events, advances cursor on irrelevant pages, and hints on localhost', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-'))
   const requests: string[] = []
   const pages: Record<string, { cursor: string; events: { type: string }[] }> = {
     '10': {
@@ -280,10 +280,10 @@ it('filters /changes to relevant task and message events, advances cursor on irr
     [base]: { access_token: 'preview-test-token', expires_at: new Date(Date.now() + 3600_000).toISOString() },
   }
   writeCredentials(config, base, { tokens })
-  const { child, url } = await startFactory(base, config)
+  const { child, url } = await startDashboard(base, config)
   try {
     const port = Number(new URL(url).port)
-    const headers = { 'x-factory': 'read' }
+    const headers = { 'x-dashboard': 'read' }
 
     const rawGet = (hostHeader: string) =>
       new Promise<{ status: number; body: string }>((resolve, reject) => {
@@ -298,7 +298,7 @@ it('filters /changes to relevant task and message events, advances cursor on irr
       })
     expect(await rawGet('localhost:' + port)).toEqual({
       status: 403,
-      body: 'Open Factory at http://127.0.0.1:' + port + '.',
+      body: 'Open Dashboard at http://127.0.0.1:' + port + '.',
     })
     expect(await rawGet('evil.example:' + port)).toEqual({ status: 403, body: 'Forbidden' })
 
@@ -314,8 +314,8 @@ it('filters /changes to relevant task and message events, advances cursor on irr
   }
 })
 
-it('requires an explicit valid board URL, validates FACTORY_PORT, and reports busy ports safely', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-'))
+it('requires an explicit valid board URL, validates DASHBOARD_PORT, and reports busy ports safely', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-'))
   const blockerHits: string[] = []
   const blocker = createServer((req, res) => {
     blockerHits.push(req.method + ' ' + req.url)
@@ -332,8 +332,8 @@ it('requires an explicit valid board URL, validates FACTORY_PORT, and reports bu
 
   const run = (args: string[], extraEnv: Record<string, string> = {}) => {
     const env = { ...process.env, XDG_CONFIG_HOME: config, BOARD_URL: savedBoard, ...extraEnv }
-    if (!('FACTORY_PORT' in extraEnv)) delete env.FACTORY_PORT
-    return spawnSync(process.execPath, ['scripts/factory/server.mjs', ...args], {
+    if (!('DASHBOARD_PORT' in extraEnv)) delete env.DASHBOARD_PORT
+    return spawnSync(process.execPath, ['scripts/dashboard/server.mjs', ...args], {
       cwd: ROOT,
       env,
       encoding: 'utf8',
@@ -351,7 +351,7 @@ it('requires an explicit valid board URL, validates FACTORY_PORT, and reports bu
       const result = run(args)
       expect(result.status).toBe(1)
       expect(result.stdout).toBe('')
-      expect(result.stderr.trim()).toBe('Usage: pnpm factory [login] <board-url>')
+      expect(result.stderr.trim()).toBe('Usage: pnpm dashboard [login] <board-url>')
     }
 
     for (const args of [
@@ -370,17 +370,17 @@ it('requires an explicit valid board URL, validates FACTORY_PORT, and reports bu
     }
 
     for (const badPort of ['', 'abc', '-1', '65536', '8791.5', 'secret-port']) {
-      const result = run(['https://board.acme.dev'], { FACTORY_PORT: badPort })
+      const result = run(['https://board.acme.dev'], { DASHBOARD_PORT: badPort })
       expect(result.status).toBe(1)
       expect(result.stdout).toBe('')
-      expect(result.stderr.trim()).toBe('FACTORY_PORT must be a port number between 0 and 65535.')
+      expect(result.stderr.trim()).toBe('DASHBOARD_PORT must be a port number between 0 and 65535.')
       expect(result.stderr).not.toMatch(/secret-port|at |Error:/)
     }
 
-    const busy = run(['https://board.acme.dev'], { FACTORY_PORT: String(busyPort) })
+    const busy = run(['https://board.acme.dev'], { DASHBOARD_PORT: String(busyPort) })
     expect(busy.status).toBe(1)
     expect(busy.stdout).toBe('')
-    expect(busy.stderr.trim()).toBe(`Port ${busyPort} is already in use. Set FACTORY_PORT to another port.`)
+    expect(busy.stderr.trim()).toBe(`Port ${busyPort} is already in use. Set DASHBOARD_PORT to another port.`)
     expect(busy.stderr).not.toMatch(/\n.+|at |EADDRINUSE/)
     expect(blockerHits).toEqual([])
   } finally {
@@ -432,7 +432,7 @@ async function withPreview(
   answer: (route: URL) => unknown,
   test: (get: (path: string) => Promise<Response>) => Promise<void>,
 ) {
-  const config = mkdtempSync(join(tmpdir(), 'factory-data-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-data-'))
   const board = createServer((request, response) => {
     if (request.headers.authorization !== 'Bearer preview-test-token') return response.writeHead(401).end()
     const result = answer(new URL(request.url!, 'http://localhost'))
@@ -448,9 +448,9 @@ async function withPreview(
       [base]: { access_token: 'preview-test-token', expires_at: new Date(Date.now() + 3600_000).toISOString() },
     },
   })
-  const { child, url } = await startFactory(base, config)
+  const { child, url } = await startDashboard(base, config)
   try {
-    await test((path) => fetch(url + path, { headers: { 'x-factory': 'read' } }))
+    await test((path) => fetch(url + path, { headers: { 'x-dashboard': 'read' } }))
   } finally {
     child.kill()
     board.close()
@@ -592,7 +592,7 @@ it('reads older task threads and rejects unrelated, deleted or mismatched messag
 })
 
 it('rejects an in-flight refresh after logout or a change of account', async () => {
-  const config = mkdtempSync(join(tmpdir(), 'factory-identity-'))
+  const config = mkdtempSync(join(tmpdir(), 'dashboard-identity-'))
   const path = join(config, 'bordeaux', 'credentials.json')
   const expires_at = new Date(Date.now() + 3600_000).toISOString()
   let scenario = ''
@@ -615,12 +615,12 @@ it('rejects an in-flight refresh after logout or a change of account', async () 
   board.listen(0, '127.0.0.1')
   await once(board, 'listening')
   const base = 'http://127.0.0.1:' + (board.address() as AddressInfo).port
-  const { child, url } = await startFactory(base, config)
+  const { child, url } = await startDashboard(base, config)
   try {
     mkdirSync(join(config, 'bordeaux'))
     for (scenario of ['logout', 'switch', 'invalid expiry']) {
       writeFileSync(path, JSON.stringify({ boards: { [base]: { login: 'alice', refresh_token: 'original' } } }))
-      const response = await fetch(url + '/snapshot', { headers: { 'x-factory': 'read' } })
+      const response = await fetch(url + '/snapshot', { headers: { 'x-dashboard': 'read' } })
       expect(response.status).toBe(scenario === 'invalid expiry' ? 502 : 401)
       const saved = JSON.parse(readFileSync(path, 'utf8')).boards[base]
       if (scenario === 'logout') expect(saved).toBeUndefined()

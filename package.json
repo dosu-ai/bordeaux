@@ -9,7 +9,7 @@
   "scripts": {
     "check": "pnpm -r check",
     "test": "pnpm -r test",
-    "factory": "node scripts/factory/server.mjs",
+    "dashboard": "node scripts/dashboard/server.mjs",
     "demo": "node scripts/demo/record.mjs"
   },
   "devDependencies": {

@@ -274,11 +274,11 @@ describe('bdx concurrent refresh rotation', () => {
     })
 
     try {
-      // Factory mode gets distinct exit code 10 and makes only one network request.
-      const factoryAuth = await runBdxToken(config, base, { BORDEAUX_TOKEN_EXIT_CODES: '1' })
-      expect(factoryAuth.code).toBe(10)
-      expect(factoryAuth.stdout).toBe('')
-      expect(factoryAuth.stderr).toContain('that sign-in has ended')
+      // Dashboard mode gets distinct exit code 10 and makes only one network request.
+      const dashboardAuth = await runBdxToken(config, base, { BORDEAUX_TOKEN_EXIT_CODES: '1' })
+      expect(dashboardAuth.code).toBe(10)
+      expect(dashboardAuth.stdout).toBe('')
+      expect(dashboardAuth.stderr).toContain('that sign-in has ended')
       expect(calls).toEqual(['revoked-R0'])
 
       // Ordinary CLI mode preserves exit code 1 and still never retries unchanged revoked token.
@@ -288,7 +288,7 @@ describe('bdx concurrent refresh rotation', () => {
       expect(ordinary.stderr).toContain('that sign-in has ended')
       expect(calls).toEqual(['revoked-R0', 'revoked-R0'])
 
-      // Distinct Factory exit codes for forbidden (11) and transient (12) remain intact with one call each.
+      // Distinct Dashboard exit codes for forbidden (11) and transient (12) remain intact with one call each.
       authStatus = 403
       authBody = { error: 'access_denied', error_description: 'not allowed' }
       const forbidden = await runBdxToken(config, base, { BORDEAUX_TOKEN_EXIT_CODES: '1' })

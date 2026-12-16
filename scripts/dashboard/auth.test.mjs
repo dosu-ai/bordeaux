@@ -21,7 +21,7 @@ async function openPage(t, status, failure) {
   const now = Date.parse('2026-01-01T12:00:00Z')
   await page.clock.install({ time: now - 1000 })
   await page.clock.pauseAt(now)
-  await page.route('https://factory.test/**', (route) => {
+  await page.route('https://dashboard.test/**', (route) => {
     const path = new URL(route.request().url()).pathname
     const file = path === '/' ? 'index.html' : path.slice(1)
     return route.fulfill({ path: fileURLToPath(new URL(file, import.meta.url)) })
@@ -57,7 +57,7 @@ async function openPage(t, status, failure) {
     },
     { status, failure },
   )
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   return page
 }
 

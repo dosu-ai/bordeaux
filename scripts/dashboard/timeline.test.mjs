@@ -68,7 +68,7 @@ function makeEvent(now, type, minutesAgo, message, cursor) {
   }
 }
 
-test('Factory distinguishes claims, waits and missing history on one time scale', async (t) => {
+test('Dashboard distinguishes claims, waits and missing history on one time scale', async (t) => {
   const context = await browser.newContext()
   t.after(() => context.close())
   const page = await context.newPage()
@@ -161,7 +161,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
     return route.fulfill({ path: fileURLToPath(new URL(file, import.meta.url)) })
   })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   assert.ok(await page.isVisible('#ruler'))
   const pour = page.locator('#pour')
   assert.ok(await pour.isVisible())
@@ -331,7 +331,7 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   assert.equal(await page.locator('.lane').count(), 0)
 })
 
-test('Factory keeps one pour across initial retries and hides it when data arrives', async (t) => {
+test('Dashboard keeps one pour across initial retries and hides it when data arrives', async (t) => {
   const now = Date.parse('2026-01-01T12:00:00Z')
   const ago = (minutes) => new Date(now - minutes * 60000).toISOString()
   const task1 = makeTask(now, '1', 'claimed', { epoch: 1, claim: { actor: actor.id, until: ago(-30) } })
@@ -378,7 +378,7 @@ test('Factory keeps one pour across initial retries and hides it when data arriv
   const firstFailure = page.waitForResponse(
     (res) => new URL(res.url()).pathname === '/snapshot' && res.status() === 502,
   )
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#pour')
   assert.equal(await page.locator('#pour').count(), 1)
   await page.evaluate(() => {
@@ -429,7 +429,7 @@ test('Factory keeps one pour across initial retries and hides it when data arriv
     },
     { installClock: now },
   )
-  await authPage.goto('https://factory.test/')
+  await authPage.goto('https://dashboard.test/')
   await authPage.waitForSelector('#error:not([hidden])')
   assert.equal(await authPage.locator('#pour').count(), 0)
   assert.equal(await authPage.textContent('#error'), 'Sign in required')
@@ -475,7 +475,7 @@ test('Idle ticks preserve rows, clip elapsed time and recheck expired leases', a
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   await page.click('#statusButton')
   await page.click('#statusChoices [data-filter="all"]')
@@ -584,7 +584,7 @@ test('A claim keeps its start only until its epoch changes', async (t) => {
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   assert.equal(await page.locator('#task-1 .bar').textContent(), '5m 0s')
   assert.equal(await page.locator('#task-2 .bar').textContent(), 'Start unknown')
@@ -635,7 +635,7 @@ test('The F shortcut respects modifiers, dialogs and form controls', async (t) =
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   const choices = page.locator('#statusChoices')
 
@@ -721,7 +721,7 @@ test('An open thread survives leaving the snapshot and clears on 404', async (t)
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   await page.click('#task-1')
   await page.waitForFunction(() => document.querySelectorAll('.thread article').length === 2)
@@ -802,7 +802,7 @@ test('Malformed tasks leave the rest of the board visible', async (t) => {
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   assert.equal(await page.locator('.lane').count(), 1)
   assert.equal(await page.locator('#pour').count(), 0)
@@ -856,7 +856,7 @@ test('Thread access errors clear both views and the dialog before recovery', asy
       if (new URL(req.url()).pathname.startsWith('/changes/')) changeAborted = true
     })
 
-    await page.goto('https://factory.test/')
+    await page.goto('https://dashboard.test/')
     await page.waitForSelector('#task-1')
     await page.click('button[data-view="feed"]')
     await page.waitForSelector('.event')
@@ -1013,7 +1013,7 @@ test('Thread updates preserve unchanged replies and remove stale text immediatel
     { fixedTime: now },
   )
 
-  await page.goto('https://factory.test/')
+  await page.goto('https://dashboard.test/')
   await page.waitForSelector('#task-1')
   await page.click('#task-1')
   await page.waitForFunction(() => document.querySelectorAll('.thread article').length === 2)

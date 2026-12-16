@@ -759,7 +759,7 @@ function hideLoader() {
 
 async function read(path, signal) {
   const response = await fetch(new URL(path, base), {
-    headers: { 'x-factory': 'read' },
+    headers: { 'x-dashboard': 'read' },
     signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
   })
   if (!response.ok) throw new Error(await response.text(), { cause: response.status })

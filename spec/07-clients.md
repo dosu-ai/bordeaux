@@ -242,12 +242,12 @@ The inspector covers:
 
 None of these need anything from bordeaux beyond the protocol.
 
-## Factory preview
+## Dashboard preview
 
-`pnpm factory <board-url>` serves a read-only task timeline and activity feed on `127.0.0.1:8791`
-from this checkout, and `pnpm factory login <board-url>` runs `bdx login` from source. Both require
+`pnpm dashboard <board-url>` serves a read-only task timeline and activity feed on `127.0.0.1:8791`
+from this checkout, and `pnpm dashboard login <board-url>` runs `bdx login` from source. Both require
 an explicit HTTPS board URL or a local HTTP dev board on `127.0.0.1` or `localhost`, with no
-default. Set `FACTORY_PORT` (`0` through `65535`) to choose another port. Missing or invalid
+default. Set `DASHBOARD_PORT` (`0` through `65535`) to choose another port. Missing or invalid
 arguments, bad ports, and busy ports exit with a single-line error and no stack trace. The preview
 adds no Worker route and leaves the inspector unchanged.
 
@@ -257,11 +257,11 @@ rejects `localhost` requests with a 403 pointing to `http://127.0.0.1:<port>`. O
 the same computer can still read the preview. The preview has no per-viewer sign-in. Sharing
 the server through a proxy gives viewers the host's access to task threads.
 
-Factory returns only the fields it displays or uses to track changes. Thread reads require
+Dashboard returns only the fields it displays or uses to track changes. Thread reads require
 the ID of a task root. A missing, deleted or non-task root returns the same 404. The browser
 never receives credentials, file records, link snapshots or raw event payloads.
 
-Factory reads the latest 100 events before it reads the tasks so the cursor covers writes during
+Dashboard reads the latest 100 events before it reads the tasks so the cursor covers writes during
 those reads. The page waits on `/events?after=<cursor>&wait=10` (without `all=true`) through
 `/changes/<cursor>`. The server reports `changed: true` only for `task.*` events other than
 `task.renewed` and for `message.posted`, `message.edited`, and `message.deleted`. Sync receipts
@@ -283,14 +283,14 @@ tasks** and individual statuses, and clearing returns to **Open**. Counts reflec
 the current view and window.
 
 The clock opens four presets (1h, 6h, 24h, and 7d) and a custom duration in whole minutes, hours,
-or days, saved locally. On a first visit, Factory picks the shortest preset that includes a
+or days, saved locally. On a first visit, Dashboard picks the shortest preset that includes a
 recorded claim on an open task, or 1h if none fit. The window ends at the current time and never
 fetches older events.
 
 Timeline shows tasks with activity in the window and claims still held. Each bar uses the task's
 current status color and spans from the first visible interval's start to the last visible
 interval's end, including pauses and blocked time, with the duration inside. Short bars widen
-around the midpoint within the window. Factory remembers the start of each active claim across
+around the midpoint within the window. Dashboard remembers the start of each active claim across
 snapshots until the claim ends or its epoch changes. If the start is unknown, the bar reads
 "Start unknown". A diamond marks the latest event for other rows with no known
 interval.
@@ -302,12 +302,12 @@ stays open when the task ages out of the snapshot and revalidates from
 `/messages/<id>` on updates. For finished or blocked tasks the actor is whoever changed the state
 when known. Otherwise "Posted by" names the thread author.
 
-A network interruption leaves the last snapshot visible. Factory retries automatically and
+A network interruption leaves the last snapshot visible. Dashboard retries automatically and
 warns after 30 seconds of failed reads. A refused sign-in (401) or permission check (403)
-clears the board and closes any open thread immediately. After repeated refusals, Factory
+clears the board and closes any open thread immediately. After repeated refusals, Dashboard
 doubles the interval between attempts from three seconds to at most one minute.
 
-`node --test scripts/factory/*.test.mjs` runs the Chrome tests against fixed board snapshots.
+`node --test scripts/dashboard/*.test.mjs` runs the Chrome tests against fixed board snapshots.
 CI runs the same tests.
 
 ## Skill and templates

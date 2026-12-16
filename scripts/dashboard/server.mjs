@@ -13,7 +13,7 @@ delete process.env.BOARD_NAME
 const login = process.argv[2] === 'login'
 const input = process.argv[login ? 3 : 2]
 if (!input || process.argv.length > (login ? 4 : 3)) {
-  fail('Usage: pnpm factory [login] <board-url>')
+  fail('Usage: pnpm dashboard [login] <board-url>')
 }
 let board
 try {
@@ -38,7 +38,7 @@ if (login) process.exit(spawnSync(process.execPath, [cli, 'login', board.origin]
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/dashboard.js', ['dashboard.js', 'text/javascript']],
-  ['/factory.css', ['factory.css', 'text/css']],
+  ['/dashboard.css', ['dashboard.css', 'text/css']],
 ])
 
 const TOKEN_AUTH_EXIT = 10
@@ -225,7 +225,7 @@ const server = createServer(async (request, response) => {
   if (headers.origin && headers.origin !== 'http://' + host) return send(403, 'Forbidden')
   if (headers.host !== host) {
     const hint = /^localhost(?::[0-9]+)?$/i.test(headers.host ?? '')
-      ? 'Open Factory at http://' + host + '.'
+      ? 'Open Dashboard at http://' + host + '.'
       : 'Forbidden'
     return send(403, hint)
   }
@@ -233,8 +233,8 @@ const server = createServer(async (request, response) => {
   try {
     const asset = assets.get(url)
     if (asset) return send(200, await readFile(new URL(asset[0], import.meta.url)), asset[1])
-    if (headers['x-factory'] !== 'read' || (headers['sec-fetch-site'] && headers['sec-fetch-site'] !== 'same-origin')) {
-      return send(403, 'Open Factory on this computer.')
+    if (headers['x-dashboard'] !== 'read' || (headers['sec-fetch-site'] && headers['sec-fetch-site'] !== 'same-origin')) {
+      return send(403, 'Open Dashboard on this computer.')
     }
     const after = /^\/changes\/([0-9]{1,16})$/.exec(url)?.[1]
     const messageId = /^\/messages\/([0-9]{1,16})$/.exec(url)?.[1]
@@ -306,27 +306,27 @@ const server = createServer(async (request, response) => {
       throw error
     }
   } catch (error) {
-    if (error.cause === 401) return send(401, 'Run pnpm factory login ' + base + ' to sign in.')
+    if (error.cause === 401) return send(401, 'Run pnpm dashboard login ' + base + ' to sign in.')
     if (error.cause === 403) return send(403, 'This sign-in cannot read the requested board data.')
     return send(502, 'Could not read the board. Try refreshing.')
   }
 })
 
-const rawPort = process.env.FACTORY_PORT
+const rawPort = process.env.DASHBOARD_PORT
 let port = 8791
 if (rawPort !== undefined) {
   if (!/^(0|[1-9][0-9]{0,4})$/.test(rawPort) || Number(rawPort) > 65535) {
-    fail('FACTORY_PORT must be a port number between 0 and 65535.')
+    fail('DASHBOARD_PORT must be a port number between 0 and 65535.')
   }
   port = Number(rawPort)
 }
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
-    fail('Port ' + port + ' is already in use. Set FACTORY_PORT to another port.')
+    fail('Port ' + port + ' is already in use. Set DASHBOARD_PORT to another port.')
   }
-  fail('Could not start Factory on 127.0.0.1:' + port + '.')
+  fail('Could not start Dashboard on 127.0.0.1:' + port + '.')
 })
 server.listen(port, '127.0.0.1', () => {
-  console.log('Factory  http://127.0.0.1:' + server.address().port)
-  console.log('Board    ' + base)
+  console.log('Dashboard  http://127.0.0.1:' + server.address().port)
+  console.log('Board      ' + base)
 })
