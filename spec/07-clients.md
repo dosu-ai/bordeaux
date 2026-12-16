@@ -250,6 +250,11 @@ first response covers changes that arrive during the task reads. The page waits 
 snapshot. The page also checks for expired leases after each wait. It stops waiting
 while hidden and reads a fresh snapshot when visible again.
 
+A glass fills while the first snapshot or a new thread loads. Captions rotate
+once per pour. With reduced motion enabled, the glass and caption stay still.
+The page shows data as soon as it arrives. Background reads keep the current
+view in place.
+
 The timeline covers up to 100 claimed tasks, 100 blocked tasks and 50 task threads
 with recent posts or replies. It keeps one row per task, with current claims first.
 Timeline and Activity share the status filter and time window. Both start on
@@ -264,8 +269,9 @@ claim on an open task. It defaults to 1h if none fit.
 
 The window ends at the current time. Timeline shows tasks with activity in
 that window and claims still held. Bars and durations cover only the part of
-each interval inside the window. A diamond marks the latest event when the
-row has no known interval. Activity includes only events in the window.
+each interval inside the window. Adjacent phases share one continuous bar.
+A gap separates claims that started after a pause. A diamond marks the latest
+event when the row has no known interval. Activity includes only events in the window.
 Status counts reflect the distinct tasks in the current view. Choosing a
 longer window does not fetch older events.
 

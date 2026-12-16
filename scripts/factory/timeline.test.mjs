@@ -53,6 +53,8 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   task('3', 'completed', [['completed', 8]])
   task('4', 'blocked', [['blocked', 115]], 'Needs an owner')
   task('5', 'ready', [
+    ['claimed', 58],
+    ['released', 50],
     ['claimed', 45],
     ['expired', 30],
   ])
@@ -61,16 +63,32 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
   task('8', 'failed', [['failed', 10]])
   task('9', 'claimed', [['claimed', 5]])
   tasks.at(-1).message.task.claim = { actor: actor.id, until: ago(-30) }
-  await page.route('**/*', (route) => {
+  const snapshot = Promise.withResolvers()
+  const thread = Promise.withResolvers()
+  await page.route('**/*', async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/snapshot') return route.fulfill({ json: { tasks, events, cursor: '10' } })
-    if (path === '/messages/1') return route.fulfill({ json: { message: tasks[0].message, replies: [] } })
+    if (path === '/snapshot') {
+      await snapshot.promise
+      return route.fulfill({ json: { tasks, events, cursor: '10' } })
+    }
+    if (path === '/messages/1') {
+      await thread.promise
+      return route.fulfill({ json: { message: tasks[0].message, replies: [] } })
+    }
     if (path.startsWith('/changes/')) return route.abort()
     const file = path === '/' ? 'index.html' : path.slice(1)
     return route.fulfill({ path: fileURLToPath(new URL(file, import.meta.url)) })
   })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('https://factory.test/')
+  assert.ok(await page.isVisible('#pour'))
+  assert.ok(await page.locator('#pour svg').evaluate((svg) => svg.getAnimations({ subtree: true }).length > 0))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await page.locator('#pour').evaluate((el) => el.getAnimations({ subtree: true }).length), 0)
+  assert.ok(await page.isVisible('#caption'))
+  snapshot.resolve()
   await page.waitForSelector('#task-1')
+  assert.equal(await page.isVisible('#pour'), false)
   const status = page.getByRole('combobox', { name: 'Task status' })
   assert.equal(await status.inputValue(), 'open')
   assert.equal(await page.textContent('#status option:checked'), 'Open · 4')
@@ -106,9 +124,26 @@ test('Factory distinguishes claims, waits and missing history on one time scale'
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
     assert.equal(await page.locator('#tasks').evaluate((el) => el.scrollWidth === el.clientWidth), true)
     assert.equal(await page.isVisible('#feed'), false)
+    const [claim, block] = await lane.locator('.bar').evaluateAll((bars) =>
+      bars.map((bar) => {
+        const style = getComputedStyle(bar)
+        const { left, right } = bar.getBoundingClientRect()
+        return { left, right, start: style.borderTopLeftRadius, end: style.borderTopRightRadius }
+      }),
+    )
+    assert.equal(claim.right, block.left)
+    assert.equal(claim.end, '0px')
+    assert.equal(block.start, '0px')
+    const [first, second] = await page
+      .locator('#task-5 .bar')
+      .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect()))
+    assert.ok(first.right < second.left)
   }
   await lane.click()
+  assert.ok(await page.isVisible('#detail #pour'))
+  thread.resolve()
   await page.waitForSelector('.thread')
+  assert.equal(await page.isVisible('#pour'), false)
   assert.match(await page.innerText('.thread'), /Waiting on review/)
   await page.keyboard.press('Escape')
   await page.waitForSelector('#task-1:focus')

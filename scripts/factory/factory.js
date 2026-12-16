@@ -248,15 +248,24 @@ function spanTitle({ at, end, type }) {
 }
 
 function track(t, spans) {
-  const bars = spans.map((span) => {
-    const { at, end, type, state } = span
-    const title = spanTitle(span)
-    const left = position(at)
-    return `<span class="bar ${state} ${left > 50 ? 'late' : ''}" title="${title}"
-        style="left:min(${left}%,100% - 3px);width:${position(end) - left}%">
-      <span class="sr">${title}</span>
-      <span aria-hidden="true" class="elapsed"><span>${cap(type)} · </span>${duration(end - at)}</span>
-    </span>`
+  const runs = []
+  for (const span of spans) {
+    const last = runs.at(-1)
+    if (last && last.at(-1).end === span.at) last.push(span)
+    else runs.push([span])
+  }
+  const bars = runs.map((run) => {
+    const left = position(run[0].at)
+    const width = position(run.at(-1).end) - left
+    const phases = run.map((span) => {
+      const elapsed = span.end - span.at
+      const title = spanTitle(span)
+      return `<span class="bar ${span.state}" title="${title}" style="flex:${Math.max(1, elapsed)}">
+        <span class="sr">${title}</span>
+        <span aria-hidden="true" class="elapsed"><span>${cap(span.type)} · </span>${duration(elapsed)}</span>
+      </span>`
+    })
+    return `<span class="run ${left > 50 ? 'late' : ''}" style="left:min(${left}%,100% - 3px);width:${width}%">${phases.join('')}</span>`
   })
   if (!bars.length && inWindow(t.lastAt)) {
     const title = 'Last event · ' + stamp(t.lastAt)
@@ -358,6 +367,30 @@ async function read(path, signal) {
   return response.json()
 }
 
+const pour = $('pour')
+const captions = [
+  'Decanting the backlog…',
+  'Teaching flaky tests to commit…',
+  'Rebasing the office plants…',
+  'Mediating a merge conflict…',
+  'Pairing agents with tickets…',
+  'Letting the builds breathe…',
+  'Pruning the dependency tree…',
+  'Convincing CI it worked locally…',
+  'Sorting tickets by drama…',
+  'Estimating the estimates…',
+]
+let captionIndex = Math.floor(Math.random() * captions.length)
+function nextCaption() {
+  pour.querySelector('#caption').textContent = captions[captionIndex++ % captions.length]
+}
+nextCaption()
+pour.querySelector('#caption').addEventListener('animationiteration', nextCaption)
+
+function finishLoading() {
+  if (pour.parentElement === main) pour.remove()
+}
+
 let detailController
 async function thread(task) {
   const current = ++threadRequest
@@ -368,7 +401,9 @@ async function thread(task) {
   if (box.dataset.task !== task.id) {
     box.dataset.task = task.id
     rendered.delete(box)
-    box.textContent = 'Loading thread…'
+    pour.querySelector('.sr').textContent = 'Loading thread…'
+    box.replaceChildren(pour)
+    nextCaption()
     box.scrollTop = 0
   }
   try {
@@ -506,10 +541,12 @@ async function follow(signal) {
       disconnected = false
       $('error').hidden = true
       render()
+      finishLoading()
     } catch (error) {
       if (signal.aborted) return
       cursor = undefined
       if ([401, 403].includes(error.cause)) {
+        finishLoading()
         tasks = []
         update('lanes', '')
         update('feed', '')
@@ -520,6 +557,7 @@ async function follow(signal) {
       } else if (!disconnected) {
         disconnected = true
         warning = setTimeout(() => {
+          finishLoading()
           $('error').textContent = 'Board disconnected. Retrying…'
           $('error').hidden = false
         }, 30000)

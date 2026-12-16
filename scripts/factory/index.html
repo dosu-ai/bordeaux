@@ -83,9 +83,130 @@
         </div>
       </form>
     </dialog>
+    <div id="pour" role="status">
+      <span class="sr">Loading Bordeaux…</span>
+      <svg viewBox="0 0 360 288" width="360" height="288" aria-hidden="true">
+        <defs>
+          <linearGradient id="crystal">
+            <stop stop-color="currentColor" stop-opacity=".45" />
+            <stop offset=".13" stop-color="currentColor" stop-opacity=".08" />
+            <stop offset=".48" stop-color="currentColor" stop-opacity=".01" />
+            <stop offset=".84" stop-color="currentColor" stop-opacity=".1" />
+            <stop offset="1" stop-color="currentColor" stop-opacity=".48" />
+          </linearGradient>
+          <linearGradient id="claret" x2=".2" y2=".9">
+            <stop stop-color="#ff5c7b" />
+            <stop offset=".4" stop-color="#c30e42" />
+            <stop offset="1" stop-color="#59072a" />
+          </linearGradient>
+          <linearGradient id="bottleGlass" x2="0" y2="1">
+            <stop stop-color="#183738" />
+            <stop offset=".2" stop-color="#41716a" />
+            <stop offset=".27" stop-color="#23504b" />
+            <stop offset=".65" stop-color="#11302f" />
+            <stop offset=".92" stop-color="#071c21" />
+            <stop offset="1" stop-color="#356357" />
+          </linearGradient>
+          <linearGradient id="foil" x2="0" y2="1">
+            <stop stop-color="#7f1734" />
+            <stop offset=".25" stop-color="#fc6782" />
+            <stop offset=".5" stop-color="#bc2047" />
+            <stop offset="1" stop-color="#6f1331" />
+          </linearGradient>
+          <radialGradient id="pool">
+            <stop stop-color="#fa426d" stop-opacity=".38" />
+            <stop offset="1" stop-color="#db1451" stop-opacity="0" />
+          </radialGradient>
+          <path
+            id="bowl"
+            d="M112 133C110 151 103 167 108 185C114 206 135 217 158 217S202 206 208 185C213 167 206 151 204 133Z"
+          />
+          <clipPath id="inside"><use href="#bowl" /></clipPath>
+          <path id="glint" d="M0 -10Q1 -1 8 0Q1 1 0 10Q-1 1 -8 0Q-1 -1 0 -10" />
+        </defs>
+        <ellipse cx="158" cy="267" rx="94" ry="11" fill="url(#pool)" />
+        <g class="goblet">
+          <g stroke="currentColor" stroke-width="1.5" stroke-opacity=".7" fill="url(#crystal)">
+            <ellipse cx="158" cy="266" rx="36" ry="6" />
+            <path
+              d="M143 215Q156 218 156 230V250Q156 262 133 264Q158 270 183 264Q160 262 160 250V230Q160 218 173 215Z"
+            />
+            <use href="#bowl" />
+            <ellipse cx="158" cy="133" rx="46" ry="7" />
+          </g>
+          <g class="flow" fill="none" stroke-linecap="round">
+            <path d="M184 99Q145 114 146 196" pathLength="100" stroke="url(#claret)" stroke-width="7" />
+            <path d="M183 97Q143 112 144 194" pathLength="100" stroke="#ff9aa8" stroke-width="1.8" />
+          </g>
+          <g clip-path="url(#inside)">
+            <g class="level">
+              <path fill="url(#claret)" d="M99 166H217V225H99Z" />
+              <g class="swirl">
+                <path d="M82 166Q114 154 147 163T232 162V179H82Z" fill="#f52b5e" />
+                <path d="M82 167Q114 155 147 164T232 163Q182 183 140 170Q112 163 82 171" fill="#ff8396" />
+                <path d="M82 176Q116 160 148 171T232 168V225H82Z" fill="url(#claret)" />
+              </g>
+              <g fill="#ffb7c3" class="fizz">
+                <circle cx="140" cy="181" r="2" />
+                <circle cx="153" cy="188" r="1.5" />
+                <circle cx="132" cy="176" r="1" />
+              </g>
+              <ellipse cx="146" cy="165" rx="12" ry="2.5" fill="none" stroke="#ffd4c6" class="ripple" />
+            </g>
+          </g>
+          <path
+            d="M112 133C110 151 103 167 108 185C114 206 135 217 158 217S202 206 208 185C213 167 206 151 204 133"
+            stroke="currentColor"
+            stroke-opacity=".55"
+            stroke-width="1.6"
+            fill="url(#crystal)"
+          />
+          <g fill="none" stroke="#fff" stroke-linecap="round">
+            <path d="M120 145C117 161 111 178 121 191" stroke-width="5" opacity=".7" />
+            <path d="M125 154L127 145M125 198L129 201M198 184Q202 174 199 160" stroke-width="2.5" opacity=".6" />
+            <path d="M117 132Q130 126 166 127M130 266Q140 269 161 269" stroke-width="2" opacity=".85" />
+          </g>
+        </g>
+        <g class="decanter">
+          <g transform="translate(184 94) rotate(-24)">
+            <path
+              d="M0 -9H48C66 -9 64 -26 88 -26H150Q157 -26 157 -19V19Q157 26 150 26H88C64 26 66 9 48 9H0Z"
+              fill="url(#bottleGlass)"
+              stroke="#5b887d"
+              stroke-width="1.3"
+            />
+            <path d="M37 -6H49C68 -6 71 -18 84 -18H146" stroke="#96e2c6" stroke-width="2" opacity=".48" fill="none" />
+            <path d="M2 -10H33V10H2Z" fill="url(#foil)" />
+            <rect x="-1" y="-12" width="8" height="24" rx="2" fill="url(#foil)" />
+            <ellipse cy="0" rx="3.4" ry="11" fill="#480923" stroke="#ff7892" stroke-width="1.2" />
+            <path d="M25 -10V10M29 -10V10" stroke="#f5c68c" stroke-width="1.5" />
+            <path d="M91 -25H133V25H91Z" fill="#ffedc8" />
+            <path d="M95 -24V24M129 -24V24" stroke="#b27d44" />
+            <g fill="#9c1c42" transform="translate(112 0) rotate(-90)">
+              <path d="M-1 -9Q0 -15 9 -14Q7 -8 -1 -9" />
+              <circle cx="-6" cy="-4" r="3" />
+              <circle cy="-4" r="3" />
+              <circle cx="6" cy="-4" r="3" />
+              <circle cx="-3" cy="2" r="3" />
+              <circle cx="3" cy="2" r="3" />
+              <circle cy="8" r="3" />
+            </g>
+          </g>
+        </g>
+        <g class="splashes" fill="#eb416a">
+          <circle cx="136" cy="156" r="2.3" />
+          <circle cx="160" cy="153" r="2" />
+          <circle cx="166" cy="158" r="1.4" />
+        </g>
+        <g transform="translate(92 103)"><use class="shine" href="#glint" fill="var(--wine)" /></g>
+        <g transform="translate(228 194)"><use class="shine" href="#glint" fill="currentColor" /></g>
+        <g transform="translate(65 149)"><use class="shine" href="#glint" fill="var(--wine)" /></g>
+      </svg>
+      <p id="caption" aria-hidden="true">Decanting the backlog…</p>
+    </div>
     <section id="tasks" aria-label="Task timeline">
       <div id="ruler"></div>
-      <div id="lanes"><p class="empty">Loading tasks…</p></div>
+      <div id="lanes"></div>
     </section>
     <section id="feed" aria-label="Activity" hidden></section>
     <dialog id="thread" aria-labelledby="threadId">
