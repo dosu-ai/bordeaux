@@ -60,6 +60,7 @@ export default defineConfig({
         Header: "./src/components/Header.astro",
         Hero: "./src/components/Hero.astro",
         PageTitle: "./src/components/PageTitle.astro",
+        TableOfContents: "./src/components/TableOfContents.astro",
       },
       customCss: [
         "@fontsource-variable/manrope",

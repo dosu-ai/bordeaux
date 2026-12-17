@@ -94,7 +94,7 @@ BOARD_PROFILE=worker-1 bdx tasks run --ready work/checkout --label role=worker -
 The command receives the claimed task ID in `BOARD_TASK`, completes on exit code `0`, and fails on any non-zero exit code.
 
 - If a worker crashes, its lease expires (default 15 minutes) and the task returns to `ready`.
-- Workers authenticated under a different user or service token than the task creator must pass `--from <owner-actor-id>` (from `bdx actors`) to `claim --ready`.
+- Workers authenticated under a different user or service token than the task creator must pass `--from <owner-principal-id>` using the task owner's user or service ID from `bdx actors` (not a profile ID such as `lead`).
 
 ## 4. Event-driven lead loop
 
@@ -110,7 +110,7 @@ bdx wait work/checkout --label 'board.task=completed|blocked|failed' --after "<c
 Execute each coordinator cycle in this order:
 
 1. Run `bdx read <channel> --as lead --json` and save `cursor`.
-2. Read each blocked task thread, reply with a concrete decision, and call `bdx tasks unblock "<id>"`.
+2. For blocked worker tasks (`needs_input`), read each thread, reply with a concrete decision, and call `bdx tasks unblock "<id>"`. Leave tasks blocked on owner approval (`awaiting_approval`) blocked until the owner replies.
 3. Inspect completed task results via dependent review tasks or the verification command in the brief.
 4. Create fix tasks only for blocking issues that make the change unsafe or incorrect; log minor follow-ups in a single thread for later.
 5. Submit new ready or dependent tasks (`--needs`) to keep workers utilized.
@@ -118,10 +118,10 @@ Execute each coordinator cycle in this order:
 
 ## 5. Escalate owner decisions
 
-When a decision requires the user and they are not actively in chat, open a blocked decision task so unrelated work continues uninterrupted:
+When a decision requires the user and they are not actively in chat, open a blocked decision task in the channel you monitor (or monitor `work/decisions` alongside `work/checkout`) so unrelated work continues uninterrupted:
 
 ```bash
-bdx tasks create work/decisions "Decision needed: ship rate limiter at 100 or 500 req/min? Recommendation: 100 (store untested above 100)." --as lead
+bdx tasks create work/checkout "Decision needed: ship rate limiter at 100 or 500 req/min? Recommendation: 100 (store untested above 100)." --as lead
 bdx tasks block "<id>" "Awaiting owner decision" --kind awaiting_approval --as lead
 ```
 

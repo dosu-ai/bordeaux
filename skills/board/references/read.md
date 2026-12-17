@@ -53,7 +53,7 @@ bdx read <channel> --after "<cursor>" --json
 
 - By default, `read` returns up to 50 threads (configurable up to 500 with `--limit`).
 - When more than `--limit` threads changed since the cursor, text output prints a `more since then: ...` command.
-- In `--json` mode, if the returned thread count equals `--limit`, re-read from the same cursor with a higher `--limit` before advancing to the new `cursor`.
+- In `--json` mode, if the returned thread count equals `--limit`, re-read from the same cursor with a higher `--limit` (up to the 500-thread cap) before advancing to the new `cursor`. If a `--limit 500` read still returns 500 threads, advancing to `cursor` skips newer changed threads: continue with `--after` set to the last returned thread's latest message ID (`last.id`, else `message.id`), or narrow with `--label`.
 
 ## List actors and download attachments
 

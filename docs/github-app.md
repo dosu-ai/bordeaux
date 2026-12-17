@@ -49,13 +49,13 @@ https://github.com/organizations/acme/settings/installations/12345678
 
 ## 3. Configure Worker secrets
 
-From your bordeaux deployment project (created with `npm create @dosu/bordeaux`), set the App secrets on your Worker:
+From your bordeaux deployment project (created with `npm create @dosu/bordeaux`), set the App secrets on your Worker. Substitute the path where you saved the `.pem` private key outside the repository:
 
 ```bash
 # Public vars in cloudflare.config.ts: GITHUB_CLIENT_ID and BORDEAUX_GITHUB_ORG
 npx cf workers secrets update GITHUB_APP_ID
 npx cf workers secrets update GITHUB_INSTALLATION_ID
-npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < acme-board.private-key.pem
+npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < /path/to/acme-board.private-key.pem
 npx cf workers secrets update GITHUB_CLIENT_SECRET
 npm run deploy
 ```
