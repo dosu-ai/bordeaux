@@ -8,6 +8,8 @@ allowBuilds:
 
 # pnpm holds back packages published within the last day. The daily upstream check moves to a
 # new @vercel/board the day it's out, and its changes are reviewed and vendored by hand.
+# A pinned version below is a package that release depends on, published the same day: the
+# next upgrade removes it once it's a day old (upstream-upgrade skill, step 4).
 minimumReleaseAgeExclude:
   - '@vercel/board'
   - '@vercel/cli-config@0.6.1'
