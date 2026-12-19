@@ -77,9 +77,9 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
       if (!/^\d{1,20}$/.test(id) || typeof body.login !== 'string' || !/^[a-z0-9-]{1,39}$/i.test(body.login)) return error(400, 'invalid_request', 'id and login: the GitHub user to let in, as bdx guests add <login> sends them')
       const can = guestCan(typeof body.can === 'string' ? body.can : GUEST_CAN)
       if ('error' in can) return error(400, 'invalid_request', `can: ${can.error}`)
-      const added = await dir.addGuest({ board, id, login: body.login, can: can.can, by: who.principal }, team.limits?.guests)
-      if (added === 'full') return error(403, 'limit_guests', `${board} has its ${team.limits!.guests} guests: remove one first (bdx guests rm)`)
-      return Response.json({ board, guest: await dir.guest(board, id), added }, { status: added ? 201 : 200 })
+      const done = await dir.addGuest({ board, id, login: body.login, can: can.can, by: who.principal }, team.limits?.guests)
+      if (done === 'full') return error(403, 'limit_guests', `${board} has its ${team.limits!.guests} guests: remove one first (bdx guests rm)`)
+      return Response.json({ board, ...done }, { status: done.added ? 201 : 200 })
     }
     const removing = /^\/admin\/guests\/(\d{1,20})$/.exec(pathname)
     if (removing && request.method === 'DELETE') {

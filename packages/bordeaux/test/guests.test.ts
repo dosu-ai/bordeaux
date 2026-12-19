@@ -1,6 +1,7 @@
-import { env, SELF } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { broker } from '../src/worker/broker.ts'
+import { boardKey } from '../src/worker/backend.ts'
 import { envTeam } from '../src/worker/team.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
@@ -133,6 +134,26 @@ describe('guests (spec 11)', () => {
     expect((await api(again.body.access_token, 'GET', '/b/acme-rm/me')).status).toBe(200)
   })
 
+  it("sends a guest's schedule with what their invitation allows when it's due", async () => {
+    const { ada, invite } = await boardWithGuests('acme-later')
+    await invite(77, 'cust')
+    const signed = await signIn(`${BASE}/b/acme-later`)
+    const at = new Date(Date.now() + 1500).toISOString()
+    const made = await api(signed.body.access_token, 'POST', '/b/acme-later/schedules', { channel: 'support', text: 'soon', at })
+    expect(made.status).toBe(201)
+    // Narrowed to reading before it's due: it doesn't post.
+    expect((await invite(77, 'cust', '*=read')).status).toBe(200)
+    const adaHere = await tokenFor(50, 'ada', `${BASE}/b/acme-later`)
+    const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', 'acme-later')))
+    let found: { state: string } | undefined
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && (!found || found.state === 'pending'); ) {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await runDurableObjectAlarm(stub)
+      found = (await api(adaHere, 'GET', '/b/acme-later/schedules?all=true')).body.schedules.find((s: { id: string }) => s.id === made.body.schedule.id)
+    }
+    expect(found).toMatchObject({ state: 'canceled', sent: 0 })
+  })
+
   it("renews a guest's sign-in for their board, and refuses another board without spending it", async () => {
     const { invite } = await boardWithGuests('acme-renew')
     await invite(77, 'cust')
@@ -157,7 +178,7 @@ describe('guests (spec 11)', () => {
   })
 
   it("reaches a guest's board through MCP, and no other", async () => {
-    const { invite } = await boardWithGuests('acme-mcp')
+    const { ada, invite } = await boardWithGuests('acme-mcp')
     await invite(80, 'cust4')
     const mcp = ((await (await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 80, login: 'cust4', guest: '', audience: `${BASE}/mcp` }) })).json()) as { access_token: string }).access_token
     const rpc = async (method: string, params: Record<string, unknown>) =>
@@ -173,5 +194,11 @@ describe('guests (spec 11)', () => {
     const posted = await call('start_board_thread', { as: 'claude', boardName: 'acme-mcp', channel: 'support', text: 'from my agent' })
     expect(posted.isError).toBeFalsy()
     expect((await rpc('events/subscribe', {})).error).toBeDefined()
+
+    // Let in to another board a second or more after signing in: the same sign-in reaches it.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await api(ada, 'POST', '/admin/boards', { name: 'acme-mcp2' })
+    await api(ada, 'POST', '/admin/guests?board=acme-mcp2', { id: 80, login: 'cust4' })
+    expect((await call('get_board_identity', { as: 'claude', boardName: 'acme-mcp2' })).isError).toBeFalsy()
   })
 })

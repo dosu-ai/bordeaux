@@ -219,7 +219,7 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
     if (!body.refresh_token) return oauthError(400, 'invalid_request', 'refresh_token is required')
     // An MCP client's sign-in renews only for that client, and only for the MCP server (spec 10): asked otherwise, it isn't spent.
     if (body.client_id !== undefined && audience !== undefined && audience !== mcpAudience(team)) return oauthError(400, 'invalid_target', `an MCP client's sign-in is for ${mcpAudience(team)} only`)
-    const asked = audience === undefined ? undefined : audience === mcpAudience(team) ? '' : (boardNamed(team, audience) ?? null)
+    const asked = audience === undefined ? undefined : askedBoard(team, audience)
     const session = await directory(env, team).takeSession(body.refresh_token, body.client_id, asked)
     if (session === 'other_client') return oauthError(400, 'invalid_grant', 'that refresh token was issued to another client')
     if (session === 'other_board') return oauthError(400, 'invalid_target', `audience: ${audience} isn't the board this guest was let in to`)
@@ -243,8 +243,13 @@ export async function broker(request: Request, env: BordeauxEnv, team: Team, sen
   // Still waiting on the person, too fast, expired, or refused: the client goes on as GitHub says.
   if (!answer.access_token) return oauthError(400, answer.error ?? 'invalid_grant', answer.error_description ?? 'GitHub gave no token', answer.interval ? { interval: answer.interval } : {})
   // The board they asked for: someone outside the team may be its guest (spec 11).
-  const asked = audience === undefined ? null : audience === mcpAudience(team) ? '' : (boardNamed(team, audience) ?? null)
+  const asked = audience === undefined ? null : askedBoard(team, audience)
   const who = await member(env, send, team, answer.access_token, asked)
   if (who instanceof Response) return who
   return issue(env, team, { ...who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, audience)
+}
+
+/** The board an audience names, for a guest's sign-in: '' for the MCP server, null for none of the team's named boards. */
+function askedBoard(team: Team, audience: string): string | null {
+  return audience === mcpAudience(team) ? '' : (boardNamed(team, audience) ?? null)
 }

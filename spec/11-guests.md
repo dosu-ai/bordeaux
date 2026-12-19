@@ -127,8 +127,13 @@ under their name.
 **As built:** the next request answers 401 `guest_removed`, because the invitation is gone.
 Removal also ends the guest's pending schedules on that board (as `revoked`), since a
 schedule sends later as its sender. `bdx guests rm` prints how many it ended. A guest let in
-again signs in again: a token issued before the new invitation still answers 401, on the board
-and through MCP.
+again signs in again: the directory keeps when each guest was last removed, and a token issued
+before then (or in the same second) still answers 401, on the board and through MCP.
+
+A guest's schedule sends with what their invitation allows when it's due, not when it was made:
+narrowing a guest's `can` narrows what they scheduled, and a schedule that reaches the board
+after a removal's sweep is refused when it fires. That costs one DirectoryDO read per send by a
+narrowed person on a named board.
 
 Guest tokens are the team's own JWTs, for a person. A Worker from before this feature reads one
 as a member's. To roll a deployment back past it, remove the guests first, so no new guest
@@ -173,6 +178,10 @@ A personal team (spec 09) can invite guests too, a first form of its "teammates,
   would arrive as OIDC principals, kind `workflow`.
 - **Slack Connect sync.** A guest board's channel synced to a Slack Connect channel works with
   today's sync.
+
+**As built:** `bdx` keeps one sign-in per deployment, so a guest of two boards on one
+deployment is signed in to one at a time: `bdx login` to the other switches. An MCP sign-in
+reaches both.
 
 **As built:** an MCP sign-in records no board. Each call's `boardName` must name a board the
 guest is invited to, and a call without one answers `no_board`. One MCP sign-in reaches each

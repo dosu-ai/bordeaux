@@ -498,9 +498,7 @@ async function guests(url: string, args: string[]) {
     return
   }
   if (action === 'add' && login) {
-    const found = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'bordeaux-bdx' } })
-    if (!found.ok) fail(`GitHub has no user ${login}`)
-    const user = (await found.json()) as { id: number; login: string }
+    const user = await githubUser(login)
     const can = flag(args, '--can')
     const done = (await asYou(url, 'POST', at, { id: user.id, login: user.login, ...(can ? { can } : {}) })) as { board: string; added: boolean; guest: Guest }
     if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
@@ -511,11 +509,10 @@ async function guests(url: string, args: string[]) {
     const listed = ((await asYou(url, 'GET', at)) as { guests: Guest[] }).guests
     const guest = listed.find((row) => row.login.toLowerCase() === login.toLowerCase() || row.id === login)
     if (!guest) fail(`${login} isn't a guest of ${board.toLowerCase()}: bdx guests --name ${board.toLowerCase()} lists them`)
-    const user = { id: guest.id, login: guest.login }
-    const done = (await asYou(url, 'DELETE', `/admin/guests/${user.id}?${new URLSearchParams({ board })}`)) as { board: string; removed: boolean; schedules_ended: number }
+    const done = (await asYou(url, 'DELETE', `/admin/guests/${guest.id}?${new URLSearchParams({ board })}`)) as { board: string; removed: boolean; schedules_ended: number }
     if (json) return void process.stdout.write(`${JSON.stringify(done)}\n`)
-    if (!done.removed) fail(`${user.login} isn't a guest of ${done.board}: bdx guests --name ${done.board} lists them`)
-    return void process.stdout.write(`removed ${user.login} from ${done.board}${done.schedules_ended > 0 ? `, ending ${done.schedules_ended} schedule${done.schedules_ended === 1 ? '' : 's'}` : ''}\n`)
+    if (!done.removed) fail(`${guest.login} isn't a guest of ${done.board}: bdx guests --name ${done.board} lists them`)
+    return void process.stdout.write(`removed ${guest.login} from ${done.board}${done.schedules_ended > 0 ? `, ending ${done.schedules_ended} schedule${done.schedules_ended === 1 ? '' : 's'}` : ''}\n`)
   }
   fail('usage: bdx guests [list] | add <github login> [--can <can>] | rm <github login>, with --name <board>')
 }
@@ -600,6 +597,13 @@ const linkTo = (provider: string) =>
   : provider === 'slack' ? 'a Slack workspace admin opens this within 10 minutes to install the app'
   : `install the ${provider} sync App on your account`
 
+/** A GitHub account by its login: its numeric ID, which a bordeaux person's ID is (spec 03). */
+async function githubUser(login: string): Promise<{ id: number; login: string }> {
+  const found = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'bordeaux-bdx' } })
+  if (!found.ok) fail(`GitHub has no user ${login}`)
+  return (await found.json()) as { id: number; login: string }
+}
+
 /**
  * `bdx grants create` with bordeaux's own principals, as upstream's flags: `--service www [--env
  * production]` is an oidc grant on the board's own issuer, and `--github-user ada` is ada's GitHub
@@ -609,9 +613,7 @@ async function grantArgs(url: string, argv: string[]): Promise<string[]> {
   const args = [...argv]
   for (let at = args.indexOf('--github-user'); at !== -1; at = args.indexOf('--github-user')) {
     const login = args[at + 1] ?? fail('--github-user: a GitHub login')
-    const found = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'bordeaux-bdx' } })
-    if (!found.ok) fail(`GitHub has no user ${login}`)
-    args.splice(at, 2, '--user', String(((await found.json()) as { id: number }).id))
+    args.splice(at, 2, '--user', String((await githubUser(login)).id))
   }
   const service = flag(args, '--service')
   if (service !== undefined) {

@@ -5,8 +5,10 @@
 // made for a proxy that holds the credential: board() can only narrow by it, and a guest's own
 // x-board-can narrows it further, never wider.
 import { compileAccess, parseCan, type Access } from '@vercel/board/access'
+import { canText } from '../upstream/server/access.ts'
 import { decodeJwt } from 'jose'
 import { bearer, directory } from './auth.ts'
+import type { Guest } from './directory.ts'
 import type { BordeauxEnv } from './env.ts'
 import type { Team } from './team.ts'
 
@@ -31,14 +33,8 @@ export function guestCan(text: string): { can: string } | { error: string } {
   return { can: canText(access) }
 }
 
-/** An access as `x-board-can` writes it: `dev/=read,post;*=read`, or `*=` for nothing (upstream access.ts `canText`). */
-function canText(access: Access): string {
-  const entries = Object.entries(access.summary()).map(([pattern, permissions]) => `${pattern}=${permissions.join(',')}`)
-  return entries.length > 0 ? entries.join(';') : '*='
-}
-
 /** What a guest's token says: the board they were let in to ('' for any, an MCP token's), and their GitHub user ID. */
-export function guestOf(request: Request, team: Team): { board: string; id: string; iat?: number } | null {
+function guestOf(request: Request, team: Team): { board: string; id: string; iat?: number } | null {
   const credential = bearer(request)
   if (!credential) return null
   let claims: ReturnType<typeof decodeJwt>
@@ -53,10 +49,17 @@ export function guestOf(request: Request, team: Team): { board: string; id: stri
 }
 
 /**
- * Whether a token predates the invitation it would use: one from before a guest was removed and
- * let in again. Removal ends what the guest held, so it stays ended.
+ * Whether a token predates the guest's last removal from the board: removal ends what they held,
+ * so it stays ended when they're let in again. `iat` is in whole seconds, so a token from the
+ * second they were removed in counts as before it.
  */
-export const predates = (iat: number | undefined, invited: { created_at: string }) => iat === undefined || iat < Math.floor(Date.parse(invited.created_at) / 1000)
+const predates = (iat: number | undefined, removed: number | null) => removed !== null && (iat === undefined || iat <= Math.floor(removed / 1000))
+
+/** A guest's invitation to `board`, if they hold one and their token (issued at `iat`) is from since they were let in. */
+export async function invitation(env: BordeauxEnv, team: Team, board: string, id: string, iat: number | undefined): Promise<Guest | null> {
+  const { guest, removed } = await directory(env, team).standing(board, id)
+  return guest && !predates(iat, removed) ? guest : null
+}
 
 const refused = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status })
 
@@ -70,8 +73,8 @@ export async function asGuest(request: Request, env: BordeauxEnv, team: Team, na
   if (!guest) return request
   // Its audience keeps a guest's token to its board; a guest's token for no board, or another, goes nowhere.
   if (name === null || guest.board !== name) return refused(403, 'forbidden', 'a guest reaches only the board they were let in to')
-  const invited = await directory(env, team).guest(name, guest.id)
-  if (!invited || predates(guest.iat, invited)) return refused(401, 'guest_removed', "you're no longer a guest of this board")
+  const invited = await invitation(env, team, name, guest.id, guest.iat)
+  if (!invited) return refused(401, 'guest_removed', "you're no longer a guest of this board")
   let can = compileAccess(parseCan(invited.can))
   const sent = request.headers.get('x-board-can')
   if (sent !== null) {
@@ -84,4 +87,17 @@ export async function asGuest(request: Request, env: BordeauxEnv, team: Team, na
   const headers = new Headers(request.headers)
   headers.set('x-board-can', canText(can))
   return new Request(request, { headers })
+}
+
+/**
+ * What a scheduled send by `principal` may do on `board` now: a guest's (a person whose access was
+ * narrowed, as a guest's always is) is capped by their invitation as it stands, and ends once
+ * they're removed. Anyone else's `access` is unchanged.
+ */
+export async function scheduledAccess(env: BordeauxEnv, team: Team, board: string | null, principal: { id: string; scope?: string }, access: Access | null): Promise<Access | null> {
+  const id = board !== null && access && principal.scope !== undefined ? /^bordeaux:user:(\d+)$/.exec(principal.id)?.[1] : undefined
+  if (!id) return access
+  const { guest, removed } = await directory(env, team).standing(board!, id)
+  if (guest) return access!.narrow(parseCan(guest.can))
+  return removed === null ? access : null
 }

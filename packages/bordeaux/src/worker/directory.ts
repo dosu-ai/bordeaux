@@ -30,6 +30,8 @@ export type Session = { id: string; login: string; owner: boolean; checkedAt: nu
 
 /** Someone outside the team let in to one of its named boards (spec 11): a GitHub account, and what they may do there. */
 export type Guest = { board: string; id: string; login: string; can: string; by: string; created_at: string }
+type GuestRow = Omit<Guest, 'created_at'> & { created_at: number }
+const toGuest = (row: GuestRow): Guest => ({ ...row, created_at: new Date(Number(row.created_at)).toISOString() })
 
 /** How long a registered OAuth client is kept once unused (spec 10). */
 const CLIENT_IDLE_MS = 30 * 24 * 3600 * 1000
@@ -78,6 +80,8 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     // Guests (spec 11): GitHub accounts outside the team, each let in to one named board.
     ctx.storage.sql.exec('create table if not exists bx_guests (board text not null, id text not null, login text not null, can text not null, by text not null, created_at integer not null, primary key (board, id))')
     ctx.storage.sql.exec('create index if not exists bx_guests_id on bx_guests (id)')
+    // When each guest was last removed: what they held from before then stays ended.
+    ctx.storage.sql.exec('create table if not exists bx_guest_removals (board text not null, id text not null, at integer not null, primary key (board, id))')
     ctx.storage.sql.exec('create index if not exists bx_assertions_until on bx_assertions (until)')
   }
 
@@ -248,23 +252,20 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
 
   /** A board's guests, by login. */
   async guests(board: string): Promise<Guest[]> {
-    return this.ctx.storage.sql
-      .exec<{ board: string; id: string; login: string; can: string; by: string; created_at: number }>('select * from bx_guests where board = ? order by login', board)
-      .toArray()
-      .map((row) => ({ ...row, created_at: new Date(Number(row.created_at)).toISOString() }))
+    return this.ctx.storage.sql.exec<GuestRow>('select * from bx_guests where board = ? order by login', board).toArray().map(toGuest)
   }
 
   /** A guest's invitation to `board`, or null; with '' for `board`, whether they're a guest of any. */
   async guest(board: string, id: string): Promise<Guest | null> {
     const [row] = (board === ''
-      ? this.ctx.storage.sql.exec<{ board: string; id: string; login: string; can: string; by: string; created_at: number }>('select * from bx_guests where id = ? limit 1', id)
-      : this.ctx.storage.sql.exec<{ board: string; id: string; login: string; can: string; by: string; created_at: number }>('select * from bx_guests where board = ? and id = ?', board, id)
+      ? this.ctx.storage.sql.exec<GuestRow>('select * from bx_guests where id = ? limit 1', id)
+      : this.ctx.storage.sql.exec<GuestRow>('select * from bx_guests where board = ? and id = ?', board, id)
     ).toArray()
-    return row ? { ...row, created_at: new Date(Number(row.created_at)).toISOString() } : null
+    return row ? toGuest(row) : null
   }
 
-  /** Lets a guest in to `board`, or changes what they may do there: true when they're new. */
-  async addGuest(guest: { board: string; id: string; login: string; can: string; by: string }, max = Infinity): Promise<boolean | 'full'> {
+  /** Lets a guest in to `board`, or changes what they may do there: their invitation, and whether they're new. */
+  async addGuest(guest: { board: string; id: string; login: string; can: string; by: string }, max = Infinity): Promise<{ guest: Guest; added: boolean } | 'full'> {
     const known = (await this.guest(guest.board, guest.id)) !== null
     if (!known) {
       const [row] = this.ctx.storage.sql.exec<{ n: number }>('select count(*) as n from bx_guests where board = ?', guest.board).toArray()
@@ -279,15 +280,23 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
       guest.by,
       Date.now(),
     )
-    return !known
+    return { guest: (await this.guest(guest.board, guest.id))!, added: !known }
+  }
+
+  /** A guest's standing on `board`: their invitation, and when they were last removed from it (ms). */
+  async standing(board: string, id: string): Promise<{ guest: Guest | null; removed: number | null }> {
+    const [row] = this.ctx.storage.sql.exec<{ at: number }>('select at from bx_guest_removals where board = ? and id = ?', board, id).toArray()
+    return { guest: await this.guest(board, id), removed: row ? Number(row.at) : null }
   }
 
   /**
    * Takes a guest's invitation to `board` away, and ends their sign-ins for it: their next request
    * is refused, and no refresh renews it. False for one who wasn't a guest there.
    */
+
   async removeGuest(board: string, id: string): Promise<boolean> {
     const gone = this.ctx.storage.sql.exec('delete from bx_guests where board = ? and id = ? returning 1 as gone', board, id).toArray().length > 0
+    if (gone) this.ctx.storage.sql.exec('insert into bx_guest_removals (board, id, at) values (?, ?, ?) on conflict (board, id) do update set at = excluded.at', board, id, Date.now())
     // A sign-in for that board, or an MCP client's when no invitation is left to reach.
     const left = (await this.guest('', id)) !== null
     for (const row of this.ctx.storage.sql.exec<{ hash: string; data: string }>('select hash, data from bx_refresh').toArray()) {
@@ -327,6 +336,7 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     const gone = this.ctx.storage.sql.exec('delete from bx_boards where name = ? returning 1 as gone', name).toArray().length > 0
     // Its guests go with it: a board made again by that name starts with none.
     for (const row of this.ctx.storage.sql.exec<{ id: string }>('select id from bx_guests where board = ?', name).toArray()) await this.removeGuest(name, row.id)
+    this.ctx.storage.sql.exec('delete from bx_guest_removals where board = ?', name)
     if (gone) this.ctx.storage.sql.exec('insert or replace into bx_deleted_boards (name, at) values (?, ?)', name, Date.now())
     return gone
   }

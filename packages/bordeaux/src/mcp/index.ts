@@ -15,7 +15,7 @@ import type { BordeauxEnv } from '../worker/env.ts'
 import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
 import { preflight, resourceMetadataUrl } from '../worker/oauth.ts'
 import { CORS } from '../worker/web.ts'
-import { predates } from '../worker/guests.ts'
+import { invitation } from '../worker/guests.ts'
 import { known, run, ToolError, TOOLS, writes } from './tools.ts'
 import { EVENT_TYPES, EVENTS_EXTENSION, subscribe, unsubscribe } from './events.ts'
 import { CODES, EventsError } from '../engine/subscriptions.ts'
@@ -175,10 +175,7 @@ async function call(request: Request, env: BordeauxEnv, team: Team, person: Pers
   const url = boardUrl(team, boardName)
   // A guest reaches only a board they're invited to; any other is no board to them, as a board that isn't there (spec 11).
   if (person.guest && boardName === null) return refusal('no_board', "you're a guest of this team's named boards: pass boardName", 404)
-  if (person.guest) {
-    const invited = await directory(env, team).guest(boardName!, person.sub.slice('user:'.length))
-    if (!invited || predates(person.iat, invited)) return noBoard()
-  }
+  if (person.guest && !(await invitation(env, team, boardName!, person.sub.slice('user:'.length), person.iat))) return noBoard()
   // Both are directory calls: ask them together, and drop the token for a board that isn't there.
   const [found, { token }] = await Promise.all([
     boardName === null || exists(env, team, boardName),
