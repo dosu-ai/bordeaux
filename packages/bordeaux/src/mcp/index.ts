@@ -15,6 +15,7 @@ import type { BordeauxEnv } from '../worker/env.ts'
 import { boardUrl, mcpAudience, type Team } from '../worker/team.ts'
 import { preflight, resourceMetadataUrl } from '../worker/oauth.ts'
 import { CORS } from '../worker/web.ts'
+import { predates } from '../worker/guests.ts'
 import { known, run, ToolError, TOOLS, writes } from './tools.ts'
 import { EVENT_TYPES, EVENTS_EXTENSION, subscribe, unsubscribe } from './events.ts'
 import { CODES, EventsError } from '../engine/subscriptions.ts'
@@ -50,7 +51,7 @@ function unauthorized(team: Team, description: string): Response {
 
 /** Who the bearer token is, if it's an MCP token from this team's issuer. */
 /** `guest`: someone outside the team, whose calls reach only the boards they're invited to (spec 11). */
-type Person = { sub: string; login: string; owner: boolean; guest?: boolean }
+type Person = { sub: string; login: string; owner: boolean; guest?: boolean; iat?: number }
 
 async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise<Person | Response> {
   const credential = bearer(request)
@@ -59,7 +60,7 @@ async function personOf(request: Request, env: BordeauxEnv, team: Team): Promise
     const claims = await verified(env, team, credential, mcpAudience(team))
     const sub = claims.sub ?? ''
     if (!/^user:\d+$/.test(sub)) return unauthorized(team, `this server takes a person's token, not ${sub || 'no subject'}`)
-    return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true, ...(typeof claims.guest === 'string' ? { guest: true } : {}) }
+    return { sub, login: String(claims.login ?? sub.slice('user:'.length)), owner: claims.owner === true, ...(typeof claims.guest === 'string' ? { guest: true, iat: claims.iat } : {}) }
   } catch (error) {
     if (error instanceof errors.JWTExpired) return unauthorized(team, 'this token has expired: sign in again, or get another with bdx token --mcp')
     // Only a token that fails as a token is the client's to fix; a key or directory fault is ours.
@@ -174,7 +175,10 @@ async function call(request: Request, env: BordeauxEnv, team: Team, person: Pers
   const url = boardUrl(team, boardName)
   // A guest reaches only a board they're invited to; any other is no board to them, as a board that isn't there (spec 11).
   if (person.guest && boardName === null) return refusal('no_board', "you're a guest of this team's named boards: pass boardName", 404)
-  if (person.guest && !(await directory(env, team).guest(boardName!, person.sub.slice('user:'.length)))) return noBoard()
+  if (person.guest) {
+    const invited = await directory(env, team).guest(boardName!, person.sub.slice('user:'.length))
+    if (!invited || predates(person.iat, invited)) return noBoard()
+  }
   // Both are directory calls: ask them together, and drop the token for a board that isn't there.
   const [found, { token }] = await Promise.all([
     boardName === null || exists(env, team, boardName),

@@ -126,7 +126,13 @@ under their name.
 
 **As built:** the next request answers 401 `guest_removed`, because the invitation is gone.
 Removal also ends the guest's pending schedules on that board (as `revoked`), since a
-schedule sends later as its sender. `bdx guests rm` prints how many it ended.
+schedule sends later as its sender. `bdx guests rm` prints how many it ended. A guest let in
+again signs in again: a token issued before the new invitation still answers 401, on the board
+and through MCP.
+
+Guest tokens are the team's own JWTs, for a person. A Worker from before this feature reads one
+as a member's. To roll a deployment back past it, remove the guests first, so no new guest
+token is issued, then wait out the last one's 12 hours.
 
 ## Other routes
 

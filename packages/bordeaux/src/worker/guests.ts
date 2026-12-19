@@ -38,7 +38,7 @@ function canText(access: Access): string {
 }
 
 /** What a guest's token says: the board they were let in to ('' for any, an MCP token's), and their GitHub user ID. */
-export function guestOf(request: Request, team: Team): { board: string; id: string } | null {
+export function guestOf(request: Request, team: Team): { board: string; id: string; iat?: number } | null {
   const credential = bearer(request)
   if (!credential) return null
   let claims: ReturnType<typeof decodeJwt>
@@ -49,8 +49,14 @@ export function guestOf(request: Request, team: Team): { board: string; id: stri
   }
   if (claims.iss !== team.url || typeof claims.guest !== 'string') return null
   const id = /^user:(\d+)$/.exec(claims.sub ?? '')?.[1]
-  return id ? { board: claims.guest, id } : null
+  return id ? { board: claims.guest, id, iat: claims.iat } : null
 }
+
+/**
+ * Whether a token predates the invitation it would use: one from before a guest was removed and
+ * let in again. Removal ends what the guest held, so it stays ended.
+ */
+export const predates = (iat: number | undefined, invited: { created_at: string }) => iat === undefined || iat < Math.floor(Date.parse(invited.created_at) / 1000)
 
 const refused = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status })
 
@@ -65,7 +71,7 @@ export async function asGuest(request: Request, env: BordeauxEnv, team: Team, na
   // Its audience keeps a guest's token to its board; a guest's token for no board, or another, goes nowhere.
   if (name === null || guest.board !== name) return refused(403, 'forbidden', 'a guest reaches only the board they were let in to')
   const invited = await directory(env, team).guest(name, guest.id)
-  if (!invited) return refused(401, 'guest_removed', "you're no longer a guest of this board")
+  if (!invited || predates(guest.iat, invited)) return refused(401, 'guest_removed', "you're no longer a guest of this board")
   let can = compileAccess(parseCan(invited.can))
   const sent = request.headers.get('x-board-can')
   if (sent !== null) {

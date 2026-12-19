@@ -123,6 +123,14 @@ describe('guests (spec 11)', () => {
     expect(after.body.error.code).toBe('guest_removed')
     const renewed = await token({ grant_type: 'refresh_token', refresh_token: signed.body.refresh_token, audience: `${BASE}/b/acme-rm` })
     expect(renewed.status).toBe(401)
+
+    // Let in again, they sign in again: what they held before stays ended. A token's iat is in
+    // seconds, so the invitation comes a second after it.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    expect((await invite(77, 'cust')).status).toBe(201)
+    expect((await api(signed.body.access_token, 'GET', '/b/acme-rm/me')).status).toBe(401)
+    const again = await signIn(`${BASE}/b/acme-rm`)
+    expect((await api(again.body.access_token, 'GET', '/b/acme-rm/me')).status).toBe(200)
   })
 
   it("renews a guest's sign-in for their board, and refuses another board without spending it", async () => {
@@ -160,6 +168,8 @@ describe('guests (spec 11)', () => {
     expect((await call('get_board_identity', { as: 'claude', boardName: 'internal-mcp' })).structuredContent.error.code).toBe('no_board')
     const here = await call('get_board_identity', { as: 'claude', boardName: 'acme-mcp' })
     expect(here.isError).toBeFalsy()
+    // The call carries the guest's cap: g1 would give a person manage.
+    expect(here.structuredContent.can).toEqual({ '*': ['read', 'post', 'react', 'label'] })
     const posted = await call('start_board_thread', { as: 'claude', boardName: 'acme-mcp', channel: 'support', text: 'from my agent' })
     expect(posted.isError).toBeFalsy()
     expect((await rpc('events/subscribe', {})).error).toBeDefined()
