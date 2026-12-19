@@ -371,6 +371,11 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   }
 
   /** What the board's queues gave up on after their last try, newest first. */
+  /** Ends what a guest taken off this board had waiting to send (spec 11). */
+  async guestRemoved(principal: string): Promise<number> {
+    return this.reloader.spell(() => this.engine.endSchedulesOf(principal))
+  }
+
   async deadLetters(): Promise<DeadLetter[]> {
     return this.reloader.spell(async () => {
       await this.engine.ready

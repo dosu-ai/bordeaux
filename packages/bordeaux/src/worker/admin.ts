@@ -2,7 +2,7 @@
 // by board() itself: the request's own credential, asked `GET /me`, must manage every channel.
 import { retried } from '../engine/reload.ts'
 import type { Me } from '@vercel/board'
-import { directory } from './auth.ts'
+import { directory, personId } from './auth.ts'
 import { BOARD_NAME, boardUrl, forget, syncOf } from './boards.ts'
 import { boardKey } from './backend.ts'
 import type { Envelope } from '../engine/do.ts'
@@ -13,6 +13,7 @@ import { REASON_MAX, type Redacted } from '../engine/redact.ts'
 import { ChannelPath } from '../upstream/contract/schemas.ts'
 import { forgetHost, teamAgain, type Team } from './team.ts'
 import { CLAUDE_ISSUER } from './assertion.ts'
+import { GUEST_CAN, guestCan } from './guests.ts'
 
 /** The longest a service token lasts (spec 03). */
 const SERVICE_TTL_MAX = 90 * 24 * 3600
@@ -62,6 +63,33 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
   const named = async () => {
     if (name !== null && (!BOARD_NAME.test(name) || !(await dir.hasBoard(name.toLowerCase())))) return error(404, 'no_board', `this team has no board named ${name}`)
     return retried(() => env.BOARD.get(env.BOARD.idFromName(boardKey(team.id, name))))
+  }
+
+  // A named board's guests (spec 11, `bdx guests`): people outside the team, let in to it alone.
+  if (pathname === '/admin/guests' || pathname.startsWith('/admin/guests/')) {
+    if (name === null) return error(400, 'invalid_request', "board: the default board takes no guests, only a named board does (bdx guests --name <board>)")
+    const board = name.toLowerCase()
+    if (!BOARD_NAME.test(board) || !(await dir.hasBoard(board))) return error(404, 'no_board', `this team has no board named ${name}`)
+    if (pathname === '/admin/guests' && request.method === 'GET') return Response.json({ board, guests: await dir.guests(board) })
+    if (pathname === '/admin/guests' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { id?: unknown; login?: unknown; can?: unknown }
+      const id = typeof body.id === 'number' || typeof body.id === 'string' ? String(body.id) : ''
+      if (!/^\d{1,20}$/.test(id) || typeof body.login !== 'string' || !/^[a-z0-9-]{1,39}$/i.test(body.login)) return error(400, 'invalid_request', 'id and login: the GitHub user to let in, as bdx guests add <login> sends them')
+      const can = guestCan(typeof body.can === 'string' ? body.can : GUEST_CAN)
+      if ('error' in can) return error(400, 'invalid_request', `can: ${can.error}`)
+      const added = await dir.addGuest({ board, id, login: body.login, can: can.can, by: who.principal }, team.limits?.guests)
+      if (added === 'full') return error(403, 'limit_guests', `${board} has its ${team.limits!.guests} guests: remove one first (bdx guests rm)`)
+      return Response.json({ board, guest: await dir.guest(board, id), added }, { status: added ? 201 : 200 })
+    }
+    const removing = /^\/admin\/guests\/(\d{1,20})$/.exec(pathname)
+    if (removing && request.method === 'DELETE') {
+      const removed = await dir.removeGuest(board, removing[1]!)
+      // What they had scheduled would send as any person: it ends with their invitation.
+      const stub = await named()
+      const ended = removed && !(stub instanceof Response) ? await stub.guestRemoved(personId(removing[1]!)) : 0
+      return Response.json({ board, removed, schedules_ended: ended })
+    }
+    return error(404, 'not_found', `no route ${request.method} ${pathname}`)
   }
 
   // How a board stands (spec 08, "Health"): its queues, dead letters, failures, and timers, and

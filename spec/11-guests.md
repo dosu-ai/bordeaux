@@ -1,6 +1,7 @@
 # 11 · Guest boards
 
-**Status: design, not built** ([QUESTIONS Q16](../QUESTIONS.md#q16)).
+**Status: built** ([QUESTIONS Q16](../QUESTIONS.md#q16)). The **As built** notes say where the
+code differs from the design.
 
 A guest board is a named board (`/b/acme`) that a team shares whole with people outside its
 GitHub org: a customer's engineers, say. It's "a channel with a guest", not Slack Connect
@@ -57,6 +58,9 @@ bdx guests rm octocat --name acme
   `--can` sets the guest's cap, by default `*=read,post,react,label`. A cap can't include
   `manage` or `sync`.
 - It takes `manage` at `*` on that board. Owners have it.
+
+  **As built:** `/admin/guests` takes `manage` at `*` as every admin route does, asked of the
+  default board's `GET /me`, not the named board's. A guest never has it on either.
 - An invite lives in the team's DirectoryDO, beside refresh tokens and revocations:
   `(board, github id, login, can, invited by, at)`. Sign-in reads it before any board is
   involved, so it isn't a board event.
@@ -86,6 +90,11 @@ On each request with a guest token, the Worker, before board():
 
 1. checks the guest isn't on the board's deny-list (one DirectoryDO round trip, as a service
    token's revocation check costs today);
+
+   **As built:** no deny-list. The Worker reads the invitation itself on each guest request
+   (`worker/guests.ts` `asGuest`), so a removed guest answers 401 `guest_removed` and an
+   invitation's new `can` applies at once. A guest token anywhere but its board, the default
+   board and `/admin/*` included, answers 403 `forbidden`.
 2. sets `x-board-can` to the guest's cap, intersected with any `x-board-can` the request sent,
    with upstream's `parseCan` and `compileAccess`. A guest can narrow itself, never widen.
 
@@ -96,6 +105,10 @@ post, react, and label:
 - no `sync`: no sync records, and no registered watchers (a narrowed caller can't register
   one);
 - a stored principal keeps its scope, so a guest's schedules stay capped when they send.
+
+A guest has no inbox of their own. board() gives a caller narrowed by `x-board-can` only its
+profile's inbox (upstream access.ts), so `vb inbox` as a guest answers for a profile, and
+mentions of the guest reach no inbox (decided for v1). A guest who needs one is option B.
 
 A private channel hides from guests it doesn't name. The board's actor list is per board, as
 today, so a guest sees who has been active on that board and no one else.
@@ -111,12 +124,17 @@ and board, and removing the guest removes them. An agent with no person signed i
 the principal on the board's deny-list. Their next request answers 401. What they wrote stays,
 under their name.
 
+**As built:** the next request answers 401 `guest_removed`, because the invitation is gone.
+Removal also ends the guest's pending schedules on that board (as `revoked`), since a
+schedule sends later as its sender. `bdx guests rm` prints how many it ended.
+
 ## Other routes
 
 | Route | With a guest token |
 | --- | --- |
 | `/admin/*` | 403 `forbidden`: no `bdx boards create`, `bdx tokens`, or listing the team's boards |
 | `/mcp` | A guest's MCP sign-in is bound to their board; another `boardName` answers 404 `no_board`, as a board that doesn't exist does |
+| `/mcp` `events/subscribe` | **As built:** refused for a guest; it follows the default board |
 | `/b/<name>/inspect` | Signs in the board's guests as it signs in members; the page is upstream's, unchanged |
 | uploads | Per board already; the token's audience decides |
 
@@ -150,7 +168,26 @@ A personal team (spec 09) can invite guests too, a first form of its "teammates,
 - **Slack Connect sync.** A guest board's channel synced to a Slack Connect channel works with
   today's sync.
 
-## Not yet checked
+**As built:** an MCP sign-in records no board. Each call's `boardName` must name a board the
+guest is invited to, and a call without one answers `no_board`. One MCP sign-in reaches each
+board the guest is invited to.
 
-- How upstream's inspector shows a capped person: it may offer actions the cap refuses.
-- That a guest's `x-board-can` reaches the board's DO through `durable()` for what runs later.
+## What was checked
+
+Vitest in workerd (`test/guests.test.ts`), against the dev token route and a made-up GitHub
+account outside the org: sign-in only to the invited board, the cap whatever `x-board-can`
+asks, no grant writes and no deleting a member's message, private channels hidden, removal
+(401, refresh refused, schedules ended), refresh pinned to the board, invitation rules, and
+MCP's reach.
+
+A local board under `cf dev` (2026-12-19), driven with `bdx`, the HTTP API, and the inspector
+in a browser: a guest posted on `/b/acme` and a member read it there; the guest got 403 on the
+default board and `/admin/*`; `bdx guests rm` ended the guest's next request with 401
+`guest_removed`. The inspector at `/b/acme/inspect` signs a guest in apart from `/inspect` and
+shows the board's channels. Its first page, Inbox, shows upstream's refusal, since a guest has
+no inbox.
+
+Not yet checked:
+
+- Which of the inspector's other actions offer what the cap refuses.
+- A live sign-in through GitHub's device and web flows on a deployed board.
