@@ -83,11 +83,16 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
     }
     const removing = /^\/admin\/guests\/(\d{1,20})$/.exec(pathname)
     if (removing && request.method === 'DELETE') {
-      const removed = await dir.removeGuest(board, removing[1]!)
-      // What they had scheduled would send as any person: it ends with their invitation.
+      // What they had scheduled would send as any person: it ends with their invitation. Ended
+      // first, while they're still invited, so a failure leaves the removal for a retry to finish;
+      // and again after, for what they scheduled in between.
+      const id = removing[1]!
+      if (!(await dir.guest(board, id))) return Response.json({ board, removed: false, schedules_ended: 0 })
       const stub = await named()
-      const ended = removed && !(stub instanceof Response) ? await stub.guestRemoved(personId(removing[1]!)) : 0
-      return Response.json({ board, removed, schedules_ended: ended })
+      if (stub instanceof Response) return stub
+      const ended = await stub.guestRemoved(personId(id))
+      const removed = await dir.removeGuest(board, id)
+      return Response.json({ board, removed, schedules_ended: ended + (await stub.guestRemoved(personId(id))) })
     }
     return error(404, 'not_found', `no route ${request.method} ${pathname}`)
   }
