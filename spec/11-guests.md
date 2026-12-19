@@ -71,7 +71,9 @@ bdx guests rm octocat --name acme
 ## Signing in
 
 1. The guest runs `bdx login https://dosu-ai.board.dosu.ai/b/acme`, or opens `/b/acme/inspect`.
-   Both use today's GitHub flows (spec 03, "People").
+   Both use today's GitHub flows (spec 03, "People"). `bdx login` sends the board's URL as the
+   device flow's `audience`, and the inspector's sign-in carries its board, so the broker knows
+   which invitation to look for.
 2. The broker checks org membership first. A member signs in as today.
 3. A non-member is looked up in the invites for the board they asked for. With none, the
    answer is today's 403 `access_denied`.
