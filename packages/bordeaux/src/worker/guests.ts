@@ -91,13 +91,16 @@ export async function asGuest(request: Request, env: BordeauxEnv, team: Team, na
 
 /**
  * What a scheduled send by `principal` may do on `board` now: a guest's (a person whose access was
- * narrowed, as a guest's always is) is capped by their invitation as it stands, and ends once
- * they're removed. Anyone else's `access` is unchanged.
+ * narrowed, as a guest's always is) is capped by their invitation as it stands, and a schedule
+ * made before their last removal ends, even once they're let in again. Anyone else's `access` is
+ * unchanged.
  */
-export async function scheduledAccess(env: BordeauxEnv, team: Team, board: string | null, principal: { id: string; scope?: string }, access: Access | null): Promise<Access | null> {
+export async function scheduledAccess(env: BordeauxEnv, team: Team, board: string | null, schedule: { createdAt: string; as: { principal: { id: string; scope?: string } } }, access: Access | null): Promise<Access | null> {
+  const { principal } = schedule.as
   const id = board !== null && access && principal.scope !== undefined ? /^bordeaux:user:(\d+)$/.exec(principal.id)?.[1] : undefined
   if (!id) return access
   const { guest, removed } = await directory(env, team).standing(board!, id)
+  if (removed !== null && Date.parse(schedule.createdAt) <= removed) return null
   if (guest) return access!.narrow(parseCan(guest.can))
   return removed === null ? access : null
 }

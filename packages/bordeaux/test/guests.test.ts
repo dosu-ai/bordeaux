@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { broker } from '../src/worker/broker.ts'
 import { boardKey } from '../src/worker/backend.ts'
 import { envTeam } from '../src/worker/team.ts'
+import { directory } from '../src/worker/auth.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
 // Guest boards (spec 11): someone outside the team's GitHub org, invited to one named board, signs
@@ -150,6 +151,26 @@ describe('guests (spec 11)', () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
       await runDurableObjectAlarm(stub)
       found = (await api(adaHere, 'GET', '/b/acme-later/schedules?all=true')).body.schedules.find((s: { id: string }) => s.id === made.body.schedule.id)
+    }
+    expect(found).toMatchObject({ state: 'canceled', sent: 0 })
+  })
+
+  it("never sends what a guest scheduled before they were removed, even once they're let in again", async () => {
+    const { invite } = await boardWithGuests('acme-again')
+    await invite(77, 'cust')
+    const signed = await signIn(`${BASE}/b/acme-again`)
+    const made = await api(signed.body.access_token, 'POST', '/b/acme-again/schedules', { channel: 'support', text: 'stale', at: new Date(Date.now() + 1500).toISOString() })
+    expect(made.status).toBe(201)
+    // Removed as if the admin route's sweep had failed, then let in again before it's due.
+    expect(await directory(env, envTeam(env)).removeGuest('acme-again', '77')).toBe(true)
+    expect((await invite(77, 'cust')).status).toBe(201)
+    const adaHere = await tokenFor(50, 'ada', `${BASE}/b/acme-again`)
+    const stub = env.BOARD.get(env.BOARD.idFromName(boardKey('default', 'acme-again')))
+    let found: { state: string } | undefined
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && (!found || found.state === 'pending'); ) {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await runDurableObjectAlarm(stub)
+      found = (await api(adaHere, 'GET', '/b/acme-again/schedules?all=true')).body.schedules.find((s: { id: string }) => s.id === made.body.schedule.id)
     }
     expect(found).toMatchObject({ state: 'canceled', sent: 0 })
   })

@@ -579,7 +579,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     boardOf(this.env, team, name)
     const binding = bindingOf(team.id, name)
     if (!binding) throw new Error('the board has no binding to send through')
-    const access = await scheduledAccess(this.env, team, name, schedule.as.principal, await binding.accessNow(schedule.as.principal))
+    const access = await scheduledAccess(this.env, team, name, schedule, await binding.accessNow(schedule.as.principal))
     if (!access) return this.engine.endSchedule(id, 'revoked')
     const handle = binding.handle({ identity: { ...schedule.as, principal: { ...schedule.as.principal, access } }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.
