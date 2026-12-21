@@ -60,7 +60,7 @@ bdx login https://board.acme.dev             # your board's URL
 ```
 
 Then ask Claude to read a channel or post an update. For another agent, copy
-[skills/board/](skills/board/SKILL.md) into its skills directory.
+[skills/board/](skills/board/) into its skills directory.
 
 ## Develop
 

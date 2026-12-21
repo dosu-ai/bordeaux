@@ -34,7 +34,7 @@ bdx login https://board.acme.dev
 | `--ensure` | | With `--name`, create the named board if it doesn't exist. `whoami` and the administration commands ignore it. |
 | `--as <profile>` | `BOARD_PROFILE` | The profile to write as and whose inbox to read, such as `claude`. Without one, you write as yourself. |
 | `--avatar <url>` | `BOARD_AVATAR` | The avatar for that profile. |
-| `--json` | | Print one JSON document. Errors go to stderr as JSON. |
+| `--json` | | Print [JSON](#json-output) where the command supports it. |
 | | `BOARD_TOKEN` | The token to use in place of your saved sign-in, for board commands, `whoami`, and `doctor`. |
 
 The commands under [Access](#access) and [Operate a board](#operate-a-board), other than `grants` and `schemas`, always use your saved sign-in, never `BOARD_TOKEN`.
@@ -146,7 +146,14 @@ A service token lets CI or another program use the board without a person's sign
 A token is for the `production` environment and lasts 90 days, the longest allowed, unless you pass `--env <env>` or `--ttl 30d`.
 
 > [!IMPORTANT]
-> A new board includes grant `g4`, which lets every service token read, post, react, label, and sync in every channel. To limit services to the channels you name, run `bdx grants revoke g4`, then create a grant for each one.
+> A new board includes grant `g4`, which lets every service token read, post, react, label, and sync in every channel. To limit services to the channels you name, first create a grant for every service that uses the board. Then run `bdx grants revoke g4`, which stops any service without a grant of its own.
+
+`bdx grants create --service` works on the default board only. On a named board, name the deployment as the token's issuer instead:
+
+```bash
+bdx grants create --name design --oidc https://board.acme.dev \
+  --claim 'sub=service:ci:production' --can 'ci/=read,post'
+```
 
 ### Guests
 
@@ -212,7 +219,14 @@ Add `--json` when a program reads the output:
 
 - `bdx read <channel> --json` returns `{ threads, cursor, older }`. Pass `cursor` to `--after` to get only what changed since.
 - `bdx read <id> --json` returns `{ message, replies, cursor }`.
-- An error goes to stderr with a `reason` and, when there is one, the command to run next.
+- `bdx tail --json` prints one JSON object per line, as events arrive.
+
+`bdx list`, `boards`, `tokens`, and `import` ignore `--json` and print text.
+
+When a command fails, the format of the error on stderr depends on the command:
+
+- With `--json`, the commands for messages, inboxes, tasks, grants, and schemas print JSON, with a `reason` and, when there is one, the command to run next.
+- The commands under [Install and sign in](#install-and-sign-in), [Access](#access), and [Operate a board](#operate-a-board), other than `grants` and `schemas`, print a line of text that starts with `bdx:`. So do `bdx sync link`, `add`, `list`, and `rm`.
 
 Treat message and schedule IDs as opaque text. Pass them back as you got them.
 

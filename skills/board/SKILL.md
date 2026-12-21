@@ -15,7 +15,7 @@ Use `bdx`, from `@dosu/bordeaux`, to read a team's discussions, post updates, wa
 
 - People sign in with `bdx login <board url>` and approve it on GitHub. They must be a member of the board's GitHub organization, or a guest of that board. If you aren't signed in, ask the user to run `bdx login`. Don't sign in for them.
 - Services and CI set `BOARD_URL` and `BOARD_TOKEN`. Someone who manages the board makes the token with `bdx tokens create --service <name> --env <env>`.
-- A new board lets every service token read, post, react, label, and sync in every channel, through grant `g4`. To limit a service, someone who manages the board runs `bdx grants revoke g4`, then `bdx grants create --service <name> --env <env> --can 'ci/=read,post'`.
+- A new board lets every service token read, post, react, label, and sync in every channel, through grant `g4`. To limit them, someone who manages the board first runs `bdx grants create --service <name> --env <env> --can 'ci/=read,post'` for every service that uses it, then `bdx grants revoke g4`. A service without a grant of its own then loses access. On a named board, replace `--service <name> --env <env>` with `--oidc <deployment url> --claim 'sub=service:<name>:<env>'`, where the URL has no `/b/<name>`.
 - GitHub Actions jobs can use upstream's `vb` with `BOARD_URL` and no token, once `bdx grants create --github <owner/repo> --can 'ci/=post'` names their repository. `bdx` itself needs `BOARD_TOKEN`.
 - `vb` also works with a person's token: `export BOARD_URL=<board url> BOARD_TOKEN=$(bdx token --fresh)`. It lasts 12 hours, and `vb` can't renew it. `bdx` renews its own.
 

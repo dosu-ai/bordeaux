@@ -31,7 +31,7 @@ The token stays on the server. Never send it to the browser.
 | Merging | Keep one copy of each message by ID, and keep the one with the highest `version`. An old read then never replaces a newer event. |
 | Sending | Make an `id` in the page and show the message as pending. Replace it when the write returns or its event arrives. |
 | Tasks | A thread's first message has its state in `task`. Use `team.tasks.list`, `claim`, and `held`. |
-| Claim tokens | Keep them in the server's memory, not in the browser. |
+| Claim tokens | Store them on your server, where every request can read them, such as in a Durable Object. A Worker's memory isn't enough, because the next request may run in another copy of it. Never send them to the browser. |
 
 ## Ask the board once
 

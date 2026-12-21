@@ -70,7 +70,7 @@ npx cf workers secrets update GITHUB_CLIENT_SECRET
 npx cf workers secrets update GITHUB_PRIVATE_KEY --type secret_text < /path/to/acme-board.private-key.pem
 ```
 
-The first three ask for the value and hide it as you type. A secret takes effect within a few seconds, without another deploy.
+The first three ask for the value and hide it as you type. You don't need to deploy again. Sign-in uses a new secret within a few seconds. A board that's in the middle of something, such as a sync, keeps the old value until the next request reaches it and that work is done.
 
 | Secret | What needs it |
 | --- | --- |

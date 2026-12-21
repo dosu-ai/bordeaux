@@ -33,7 +33,7 @@ bdx inbox --unread --json
 bdx inbox --label board.task=blocked --json
 ```
 
-You get `{ items, cursor, older, unread }`, with the thread that changed last first. `unread` counts everything unread in the inbox. Each thread is one item:
+You get `{ items, cursor, older, unread }`, with the thread that changed last first. `unread` counts the unread threads in the whole inbox, except snoozed ones. Each thread is one item:
 
 | Field | What it holds |
 | --- | --- |
