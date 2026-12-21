@@ -29,11 +29,16 @@ edit, run `pnpm sync` again.
 
 | Path | What it holds |
 | --- | --- |
-| `src/theme/` | Dosu's docs theme: type, colors, layout, header, sidebar, and the Markdown plugins its tables and code need. It names nothing of Bordeaux's, so another docs site can copy the directory. |
+| `src/theme/` | Dosu's docs theme: type, colors, layout, header, sidebar, home page title, and the Markdown plugins its tables and code need. Dosu's other docs sites copy this directory, so change the shared look here and keep Bordeaux's name out of it. |
 | `src/styles/accent.css` | Bordeaux's wine, the one color that isn't Dosu's |
 | `site.config.ts` | The site's name, addresses, header links, and Resources menu |
 | `src/components/` | The home page. The 404 page's text is in `scripts/sync-docs.ts`. |
 | `scripts/og-image.ts` | The link preview image. `pnpm og` draws `public/og.png` again. |
+
+The text is in Mona Sans, which the site bundles. The home page's title is in PP Mondwest, which is
+licensed to Dosu. Never commit its file, because this repository is public. `vercel.json` serves
+dosu.dev's copy at `/bordeaux/fonts/`, and `src/theme/HomeTitle.astro` loads it from there. `pnpm dev`
+loads it from dosu.dev. `pnpm preview` can't load it, so its title is in Georgia.
 
 ## Build and check it
 

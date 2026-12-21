@@ -102,12 +102,13 @@ function rewrite(file: string, source: string, pages: Pages, format: Format) {
   return source;
 }
 
-/** llms.txt: the overview's own index of pages, which already links to each page's Markdown. */
+/** llms.txt: the home and overview pages, then the overview's own index, which links to every other page's Markdown. */
 export function llmsIndex(overview: string) {
   const { name, description, origin, base } = SITE;
   return [
     `# ${name}`, `> ${description}`,
     `Every link below is a page in Markdown. To load them all at once, fetch [llms-full.txt](${origin}${base}/llms-full.txt).`,
+    `- [Home](${origin}${base}/index.md): What Bordeaux does, and where to start.\n- [Overview](${origin}${base}/overview.md): Every page, by topic.`,
     overview.slice(overview.indexOf("\n## ") + 1),
   ].join("\n\n");
 }

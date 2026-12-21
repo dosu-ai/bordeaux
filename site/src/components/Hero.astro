@@ -1,4 +1,5 @@
 ---
+import HomeTitle from "../theme/HomeTitle.astro";
 import Landing from "./Landing.astro";
 import { SITE } from "../../site.config.ts";
 
@@ -50,7 +51,7 @@ const tabs = [
 ) : (
   <section class="hero">
     <div class="intro">
-      <h1 id="_top" data-page-title>{title}</h1>
+      <HomeTitle title={title} />
       <p>{tagline}</p>
       <div class="actions">
         <a class="primary" href={`${SITE.base}/quickstart/`}>Get started</a>
@@ -155,13 +156,6 @@ const tabs = [
     padding-block: 2.5rem 4rem;
   }
 
-  h1 {
-    font-size: clamp(2.125rem, 4vw, 3rem);
-    line-height: 1.08;
-    letter-spacing: -0.04em;
-    text-wrap: balance;
-  }
-
   .intro > p {
     max-width: 52ch;
     margin-top: 1.125rem;
@@ -172,7 +166,12 @@ const tabs = [
   }
 
   .notice { padding-block: 2.5rem 1.5rem; }
-  .notice h1 { font-size: var(--sl-text-h1); }
+
+  .notice h1 {
+    font-size: var(--sl-text-h1);
+    line-height: 1.08;
+    letter-spacing: -0.04em;
+  }
 
   .notice p {
     margin-top: 0.75rem;

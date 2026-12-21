@@ -16,6 +16,9 @@ for (const file of ["pagefind/pagefind.js", "media/inspect.gif", "media/inspect.
   assert(statSync(dir + "/" + file).size > 0, file);
 }
 assert(read("llms.txt").includes(url + "llms-full.txt"));
+// The home title's font isn't in this repository, so vercel.json must serve the address the page asks for.
+const { rewrites } = JSON.parse(readFileSync("vercel.json", "utf8"));
+for (const { source } of rewrites) assert(read("index.html").includes(`url("${source}")`), source);
 assert(read("sitemap-index.xml").includes(url + "sitemap-0.xml"));
 const sitemap = read("sitemap-0.xml");
 const slugs = ["index", "overview", ...groups.flatMap(group => group.items.map(item => item.slug))];
@@ -29,6 +32,7 @@ for (const slug of slugs) {
   assert(!unconvertedAlert.test(html), `Unconverted GitHub alert in ${slug}/index.html`);
   assert(sitemap.includes(`<loc>${url}${path}</loc>`), path);
   assert(read(slug + ".md").startsWith("# "), slug);
+  assert(read("llms.txt").includes(`](${url}${slug}.md)`), `llms.txt leaves out ${slug}`);
 }
 for (const { name } of catalog.tools) {
   assert(read("mcp.md").includes("### " + name), name);

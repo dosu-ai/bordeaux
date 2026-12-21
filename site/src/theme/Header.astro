@@ -47,6 +47,11 @@ const links = SITE.nav.map(({ label, slug }) => ({ label, href: `${SITE.base}/${
       if (!menu.contains(event.target as Node)) menu.open = false;
     });
   }
+  // The home page's menu covers the page, so it closes when focus moves on to what's under it.
+  const home = document.querySelector<HTMLElement>(".home-menu");
+  document.addEventListener("focusin", (event) => {
+    if (home && !home.contains(event.target as Node)) home.querySelector<HTMLElement>("[popover]")!.hidePopover();
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && menu.open) {
       menu.open = false;
