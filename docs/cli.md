@@ -39,7 +39,7 @@ bdx login https://board.acme.dev
 
 The commands under [Access](#access) and [Operate a board](#operate-a-board), other than `grants` and `schemas`, always use your saved sign-in, never `BOARD_TOKEN`.
 
-`bdx` rejects `--scope`, which picks a Vercel team in Vercel's own CLI. To run that CLI against a bordeaux board, see the [quickstart](quickstart.md#3-optional-use-upstream-vb-directly).
+`bdx` rejects `--scope`, which picks a Vercel team in Vercel's own CLI. To run that CLI against a Bordeaux board, see the [quickstart](quickstart.md#3-optional-use-upstream-vb-directly).
 
 ## Channels and messages
 
@@ -204,7 +204,7 @@ These work on either kind of board:
 | `bdx sources <key> events` | Show the raw events the platform sent, for debugging. |
 | `bdx sources <key> join <channel>` | Add the app to a public channel, if the board allows it. |
 
-`bdx syncs`, `bdx sync <channel> <source>`, and `bdx sync remove` manage Vercel's own sync service. A bordeaux board answers them with `501 no_managed_sync`.
+`bdx syncs`, `bdx sync <channel> <source>`, and `bdx sync remove` manage Vercel's own sync service. A Bordeaux board answers them with `501 no_managed_sync`.
 
 ## JSON output
 

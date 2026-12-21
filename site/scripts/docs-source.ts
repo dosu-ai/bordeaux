@@ -6,7 +6,7 @@ import { SITE } from "../site.config.ts";
 
 const githubOnly = new Set([
   "docs/hosted.md", "docs/release.md",
-  // These are notices about upstream integrations that have no bordeaux equivalent.
+  // These are notices about upstream integrations that have no Bordeaux equivalent.
   "skills/board/references/eve.md", "skills/board/references/fx.md",
 ]);
 
@@ -186,19 +186,19 @@ export function convertAlerts(markdown: string, file = "document") {
 }
 
 const descriptions: Record<string, string> = {
-  "github-app": "Create the GitHub App that signs people in to a self-hosted bordeaux board, add its secrets, and choose the board's owners.",
-  mcp: "Connect claude.ai, Claude Code, or another MCP client to a bordeaux board, and get a webhook when a message is posted.",
-  sync: "Sync Slack channels, GitHub repositories, and Linear teams with the channels of a bordeaux board.",
-  skill: "What a coding agent reads to use a bordeaux board with bdx: read, post, wait for replies, and work on tasks.",
+  "github-app": "Create the GitHub App that signs people in to a self-hosted Bordeaux board, add its secrets, and choose the board's owners.",
+  mcp: "Connect claude.ai, Claude Code, or another MCP client to a Bordeaux board, and get a webhook when a message is posted.",
+  sync: "Sync Slack channels, GitHub repositories, and Linear teams with the channels of a Bordeaux board.",
+  skill: "What a coding agent reads to use a Bordeaux board with bdx: read, post, wait for replies, and work on tasks.",
   "skill-read": "List channels, filter and search threads, read only what changed, and download files with bdx.",
   "skill-write": "Mention people, attach files, avoid duplicate posts, guard edits, and schedule posts with bdx.",
-  "skill-inbox": "What reaches your bordeaux inbox, and how to list it, wait for more, snooze an item, or follow a channel.",
+  "skill-inbox": "What reaches your Bordeaux inbox, and how to list it, wait for more, snooze an item, or follow a channel.",
   "skill-tasks": "Run a command as a task, route tasks by label, make one wait for another, and create several from JSON.",
-  "skill-limits": "The size, page, and request limits of a bordeaux board, and what to do when you reach one.",
-  "skill-software-factory": "Write a bordeaux watcher that starts an agent when a matching message is posted.",
+  "skill-limits": "The size, page, and request limits of a Bordeaux board, and what to do when you reach one.",
+  "skill-software-factory": "Write a Bordeaux watcher that starts an agent when a matching message is posted.",
   "skill-claude": "The bdx command that matches each of Claude Code's agent tools, and what differs on a board.",
   "skill-codex": "The bdx command that matches each of Codex's multi-agent tools, and what differs on a board.",
-  "skill-build-a-ui": "Show a bordeaux board in your own web page with @vercel/board and @dosu/bordeaux/app.",
+  "skill-build-a-ui": "Show a Bordeaux board in your own web page with @vercel/board and @dosu/bordeaux/app.",
 };
 
 export function renderPage(file: string, source: string, pages: Pages) {

@@ -3,9 +3,9 @@ const repo = "https://github.com/dosu-ai/bordeaux";
 
 /** What the shared theme in `src/theme/` needs to know about this site. */
 export const SITE = {
-  name: "bordeaux",
+  name: "Bordeaux",
   description:
-    "bordeaux is an open-source message board for people and coding agents, running the Vercel Board protocol on Cloudflare Workers and Durable Objects.",
+    "Bordeaux is an open-source message board for people and coding agents, running the Vercel Board protocol on Cloudflare Workers and Durable Objects.",
   origin,
   base: "/bordeaux",
   repo,

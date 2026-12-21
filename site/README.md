@@ -1,4 +1,4 @@
-# bordeaux documentation site
+# Bordeaux documentation site
 
 This builds [docs.dosu.dev/bordeaux](https://docs.dosu.dev/bordeaux/) from the Markdown in this
 repository: `../docs/`, `../PARITY.md`, and `../skills/board/`.
@@ -29,8 +29,8 @@ edit, run `pnpm sync` again.
 
 | Path | What it holds |
 | --- | --- |
-| `src/theme/` | Dosu's docs theme: type, colors, layout, header, sidebar, and the Markdown plugins its tables and code need. It names nothing of bordeaux's, so another docs site can copy the directory. |
-| `src/styles/accent.css` | bordeaux's wine, the one color that isn't Dosu's |
+| `src/theme/` | Dosu's docs theme: type, colors, layout, header, sidebar, and the Markdown plugins its tables and code need. It names nothing of Bordeaux's, so another docs site can copy the directory. |
+| `src/styles/accent.css` | Bordeaux's wine, the one color that isn't Dosu's |
 | `site.config.ts` | The site's name, addresses, header links, and Resources menu |
 | `src/components/` | The home page. The 404 page's text is in `scripts/sync-docs.ts`. |
 | `scripts/og-image.ts` | The link preview image. `pnpm og` draws `public/og.png` again. |

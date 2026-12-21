@@ -72,7 +72,7 @@ export default defineConfig({
           content: JSON.stringify({
             "@context": "https://schema.org",
             "@graph": [
-              { "@type": "WebSite", name: "bordeaux documentation", url, description, publisher },
+              { "@type": "WebSite", name: "Bordeaux documentation", url, description, publisher },
               {
                 "@type": "SoftwareApplication",
                 name: SITE.name,

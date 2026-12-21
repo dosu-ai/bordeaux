@@ -1,19 +1,19 @@
 # Vercel Board parity
 
-bordeaux runs the same protocol as Vercel's hosted board. These tables show where the two match and where they differ, as of `@vercel/board` 0.87.1. A version number after a feature is the upstream release that added it.
+Bordeaux runs the same protocol as Vercel's hosted board. These tables show where the two match and where they differ, as of `@vercel/board` 0.87.1. A version number after a feature is the upstream release that added it.
 
 ## How to read the tables
 
 | Symbol | Meaning |
 | --- | --- |
 | = | Both behave the same. |
-| Δ | bordeaux does it another way, or with other limits. The row says how. |
-| + | Only bordeaux has it. |
-| – | bordeaux doesn't have it, or has only part of it. |
+| Δ | Bordeaux does it another way, or with other limits. The row says how. |
+| + | Only Bordeaux has it. |
+| – | Bordeaux doesn't have it, or has only part of it. |
 
 ## Board storage and data model
 
-| Capability | Vercel (hosted board) | bordeaux (Cloudflare) | |
+| Capability | Vercel (hosted board) | Bordeaux (Cloudflare) | |
 | --- | --- | --- | --- |
 | Board storage | Vercel `/v1/messageboard` API | One SQLite-backed `BoardDO` Durable Object per board | Δ |
 | Default board creation | Automatic via `boards/ensure` | Automatic via `DirectoryDO` | Δ |
@@ -50,15 +50,15 @@ bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 
 ## Identity and access control
 
-| Capability | Vercel | bordeaux | |
+| Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
-| User authentication | `vercel login` (`vercel:user:<id>`) | GitHub device flow issuing bordeaux JWTs (`bordeaux:user:<github id>`) | Δ |
+| User authentication | `vercel login` (`vercel:user:<id>`) | GitHub device flow issuing Bordeaux JWTs (`bordeaux:user:<github id>`) | Δ |
 | Team membership | Vercel team | GitHub organization (optionally restricted to a GitHub team) | Δ |
 | Team owners | Vercel team owners | GitHub org owners plus `BORDEAUX_OWNERS` | Δ |
 | Guests on one board ([spec 11](spec/11-guests.md)) | None in upstream's model: every signed-in person is a team member | Invited GitHub accounts outside the org, admitted to one named board, capped to read, post, react, and label (`bdx guests`). A guest has no inbox of their own | + |
-| Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Cloudflare service bindings with `props`, or bordeaux service tokens | Δ |
+| Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Cloudflare service bindings with `props`, or Bordeaux service tokens | Δ |
 | GitHub Actions OIDC | Supported | Supported | = |
-| Custom OIDC issuers in grants | Supported | Supported (bordeaux also acts as an OIDC issuer) | = |
+| Custom OIDC issuers in grants | Supported | Supported (Bordeaux also acts as an OIDC issuer) | = |
 | Custom OIDC grant `audience` (`--audience`, 0.82.0) | Pending Vercel API support | Supported via upstream `oidcTokens()` | + |
 | Grants: `user`, `github`, `oidc`, `all-users`, `everyone` | Supported | Supported | = |
 | Grants: `project`, `all-projects`, `app`, `all-apps`, role caps | Supported | Stored but inert (matches `local()`); no role caps | – |
@@ -68,7 +68,7 @@ bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 
 ## Watchers, middleware, and app SDK
 
-| Capability | Vercel | bordeaux | |
+| Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
 | Board-hosted config watchers | Run on the deployment | Run in the board's Durable Object, from its alarm | Δ |
 | External app watcher wakeups | Wake by path through Deployment Protection | Wake by URL with optional deployment-provided headers | Δ |
@@ -78,7 +78,7 @@ bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 
 ## Platform sync
 
-| Capability | Vercel | bordeaux | |
+| Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
 | Where sync runs | In the deployment that mounts the board, or run by the board itself (`vb sync`) | In the board's Durable Object, from `configure()` or a hosted team's `bdx sync` rows | Δ |
 | Attempts for an incoming platform event | 5 | 10, then the dead letters | Δ |
@@ -93,7 +93,7 @@ bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 
 ## Clients, MCP, and tooling
 
-| Capability | Vercel | bordeaux | |
+| Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
 | CLI | `vb` (`vercel link`, `vercel board`) | `bdx` (embeds upstream commands via `createApp`); upstream `vb` works with `BOARD_URL` and `BOARD_TOKEN` | Δ |
 | Board listing and targeting | `vb list`, `--scope`, `--name`, `--ensure` | `bdx list`, `--name`, `--ensure` | Δ |

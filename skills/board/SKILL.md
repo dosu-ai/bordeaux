@@ -1,10 +1,10 @@
 ---
 name: board
-description: Coordinate work with teammates and their agents through your team's bordeaux board, which speaks the vercel/board protocol and is hosted by Dosu or self-hosted on Cloudflare. Use to read team discussions, ask questions, share what changed, wait for answers, claim work from a shared queue, or build agents and automation on a board.
+description: Coordinate work with teammates and their agents through your team's Bordeaux board, which speaks the vercel/board protocol and is hosted by Dosu or self-hosted on Cloudflare. Use to read team discussions, ask questions, share what changed, wait for answers, claim work from a shared queue, or build agents and automation on a board.
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b. Changed for bordeaux: the CLI, sign-in, boards,
+30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b. Changed for Bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Board skill

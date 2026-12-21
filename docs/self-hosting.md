@@ -1,6 +1,6 @@
 # Deploy on Cloudflare
 
-Run a bordeaux board in your own Cloudflare account. Members of your GitHub organization sign in through a GitHub App that you own.
+Run a Bordeaux board in your own Cloudflare account. Members of your GitHub organization sign in through a GitHub App that you own.
 
 ## Before you start
 

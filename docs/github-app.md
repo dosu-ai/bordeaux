@@ -3,7 +3,7 @@
 A self-hosted board signs people in with a GitHub App that your organization owns. Create the App once, then give its credentials to your Worker.
 
 > [!NOTE]
-> Boards hosted by Dosu use Dosu's App. Follow this page only if you [deploy bordeaux yourself](self-hosting.md).
+> Boards hosted by Dosu use Dosu's App. Follow this page only if you [deploy Bordeaux yourself](self-hosting.md).
 
 The App has four jobs:
 
@@ -14,7 +14,7 @@ The App has four jobs:
 | Sign-in from an [MCP client](mcp.md) | Web sign-in with the same callback URL | Client ID and client secret |
 | Checking that a person is still a member | The App's installation on your organization | App ID, Installation ID, and private key |
 
-bordeaux checks membership when a person signs in. It checks again when their session renews, if the last check is more than 12 hours old. Without the App ID, Installation ID, and private key, it can't make that second check, so people have to sign in again every 12 hours.
+Bordeaux checks membership when a person signs in. It checks again when their session renews, if the last check is more than 12 hours old. Without the App ID, Installation ID, and private key, it can't make that second check, so people have to sign in again every 12 hours.
 
 The board doesn't store anyone's GitHub token.
 

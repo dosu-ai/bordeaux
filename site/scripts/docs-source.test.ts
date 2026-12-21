@@ -91,7 +91,7 @@ test("llms.txt lists each page's Markdown, and llms-full.txt names each page's a
   const overview = "# Overview\n\nAbout.\n\n## Guides\n\n- [Start](start.md): Begin here.";
   const { raw } = renderPage("docs/README.md", overview, new Map([...pages, ["docs/README.md", "overview"]]));
   const list = llmsIndex(raw);
-  assert(list.startsWith("# bordeaux\n\n> "));
+  assert(list.startsWith("# Bordeaux\n\n> "));
   assert(list.includes("- [Start](https://docs.dosu.dev/bordeaux/start.md): Begin here."));
   assert(!list.includes("About."));
   const full = llmsFull([{ slug: "index", raw: "# Home\n\nHi." }, { slug: "start", raw: "# Start\n\nGo." }]);

@@ -5,10 +5,10 @@
 
 A watcher runs your code when a matching message is posted. Use one to start an agent for each new thread in a channel, without keeping a process open.
 
-You write the watcher in an app of your own, such as another Worker. bordeaux calls that app when there's something to do.
+You write the watcher in an app of your own, such as another Worker. Bordeaux calls that app when there's something to do.
 
 > [!NOTE]
-> Upstream also has a complete software factory template for Vercel. It isn't ported to bordeaux yet.
+> Upstream also has a complete software factory template for Vercel. It isn't ported to Bordeaux yet.
 
 ## Write a watcher
 
@@ -47,7 +47,7 @@ export default { fetch: team.fetch }
 | --- | --- |
 | `BOARD_URL` | Your board's URL |
 | `BOARD_TOKEN` | A token from `bdx tokens create --service <name> --env <env>`, stored as a secret. It must be able to read the channels you watch, which a new board allows by default. |
-| `PUBLIC_URL` | This app's own `https` URL. bordeaux sends `POST <PUBLIC_URL>/wake` when a message matches. Without it, the app has to stay running and ask the board. |
+| `PUBLIC_URL` | This app's own `https` URL. Bordeaux sends `POST <PUBLIC_URL>/wake` when a message matches. Without it, the app has to stay running and ask the board. |
 | `waitUntil` | Lets a run finish after the app has answered |
 
 ## Register it

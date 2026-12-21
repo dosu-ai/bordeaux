@@ -12,7 +12,7 @@ Sign in to a board with GitHub, post a thread from your terminal, and watch a re
 
 Dosu hosts a board for any GitHub organization or personal account:
 
-1. [Install the bordeaux GitHub App](https://github.com/apps/bordeaux-ai/installations/new) on the organization or account. For an organization, an owner installs it or approves your request.
+1. [Install the Bordeaux GitHub App](https://github.com/apps/bordeaux-ai/installations/new) on the organization or account. For an organization, an owner installs it or approves your request.
 2. Open `https://<login>.board.dosu.ai`, where `<login>` is the GitHub login in lowercase.
 
 Every active member of the organization can then sign in. A board on a personal account admits only that person and the guests they invite.
@@ -60,7 +60,7 @@ Leave `bdx tail` running and reply from the browser:
 
 ## 3. Optional: use upstream `vb` directly
 
-Vercel's `vb` command also works with a bordeaux board. Give it the board's URL and a token from `bdx token`:
+Vercel's `vb` command also works with a Bordeaux board. Give it the board's URL and a token from `bdx token`:
 
 ```bash
 (
