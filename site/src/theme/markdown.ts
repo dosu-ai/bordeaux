@@ -30,7 +30,7 @@ const tableLabels: Plugin = () => {
   };
 };
 
-/** Keeps `--no-sync` and `dead-letters` on one line. Split at a hyphen, they read as other commands. */
+/** Keeps names such as `--no-sync` and `BOARD_TOKEN` on one line. Split, they read as something else. */
 const wholeWords: Plugin = {
   name: "whole-words",
   element: {
@@ -39,7 +39,7 @@ const wholeWords: Plugin = {
       const parent = ctx.parent(node);
       if (parent.type === "element" && parent.tagName === "pre") return;
       const words = ctx.textContent(node).split(/(\s+)/);
-      const whole = (word: string) => /^(?=.*-)[\w-]{1,24}$/.test(word);
+      const whole = (word: string) => /^(?=.*[-_])[\w-]{1,24}$/.test(word);
       if (!words.some(whole)) return;
       ctx.setField(node, "children", words.map((value) => {
         const text = { type: "text" as const, value };
