@@ -7,6 +7,7 @@
   "trailingSlash": true,
   "redirects": [
     { "source": "/", "destination": "/bordeaux/", "permanent": false },
+    { "source": "/bordeaux/llms-small.txt", "destination": "/bordeaux/llms-full.txt", "permanent": true },
     {
       "source": "/bordeaux/",
       "permanent": false,

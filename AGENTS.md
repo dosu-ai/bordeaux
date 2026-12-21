@@ -110,8 +110,12 @@ file lists.
   updates its page.
 - **Say what was and wasn't proven.** A live run records its date, its setup, what passed,
   and what was never checked. Don't credit a fix with a result it didn't produce.
-- **Upstream's voice:** present tense, short sentences, no em-dashes, hype, or filler;
-  "board" lowercase. Samples are paste-complete, and every import is shown.
+- **Dosu's voice:** write to a developer who knows their tools but not bordeaux. Lead with
+  what they can do, name who does what, and say what it costs or needs. Present tense, short
+  sentences, everyday words; no em-dashes, hype, or filler; "board" lowercase. Samples are
+  paste-complete, and every import is shown.
+- **What the site publishes** is `docs/`, `PARITY.md`, and `skills/board/`, built by `site/`
+  ([site/README.md](./site/README.md)). `docs/hosted.md` and `docs/release.md` stay on GitHub.
 
 ## the hosted inspector (`src/worker/inspect.ts`)
 
