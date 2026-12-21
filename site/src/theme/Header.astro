@@ -12,7 +12,7 @@ const links = SITE.nav.map(({ label, slug }) => ({ label, href: `${SITE.base}/${
 
 <div class="masthead">
   <SiteTitle />
-  <nav aria-label="Main" class="print:hidden">
+  <nav aria-label="Site" class="print:hidden">
     {links.map(({ label, href }) => (
       <a href={href} aria-current={pathname === href ? "page" : pathname.startsWith(href) ? "true" : undefined}>{label}</a>
     ))}
@@ -185,5 +185,11 @@ const links = SITE.nav.map(({ label, slug }) => ({ label, href: `${SITE.base}/${
       background: var(--sl-color-bg);
       font-weight: 400;
     }
+  }
+
+  /* `print:hidden` is in a cascade layer, so the rules above win over it. */
+  @media print {
+    .masthead > nav,
+    .search { display: none; }
   }
 </style>

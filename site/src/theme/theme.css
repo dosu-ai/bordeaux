@@ -1,20 +1,21 @@
 /*
  * The Dosu docs theme: paper and ink surfaces, Mona Sans, and the page layout.
- * Nothing here belongs to one product. A site sets its accent in its own file:
+ * The dark colors are for screens only, so a page printed from the dark theme has dark text.
+ * Nothing here belongs to one product. A site sets its accent in its own file, the same way:
  * --sl-color-accent, -accent-high, -accent-low, -text-accent, --dosu-cta, --dosu-cta-hover.
  */
 :root {
   --sl-font: "Mona Sans Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --sl-font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --sl-color-black: #0e0e0e;
-  --sl-color-white: #f2f1ee;
-  --sl-color-gray-1: #dfddd7;
-  --sl-color-gray-2: #b9b6af;
-  --sl-color-gray-3: #a39f98;
-  --sl-color-gray-4: #64615a;
-  --sl-color-gray-5: #30302e;
-  --sl-color-gray-6: #161616;
+  --sl-color-black: #fffefc;
+  --sl-color-white: #1c1c1c;
+  --sl-color-gray-1: #34322f;
+  --sl-color-gray-2: #5c5852;
+  --sl-color-gray-3: #69645e;
+  --sl-color-gray-4: #97948d;
+  --sl-color-gray-5: #e6e3da;
+  --sl-color-gray-6: #f5f3ec;
   --sl-color-text: var(--sl-color-gray-1);
   --sl-color-bg: var(--sl-color-black);
   --sl-color-bg-nav: var(--sl-color-bg);
@@ -23,11 +24,11 @@
   --sl-color-hairline: var(--sl-color-gray-5);
   --sl-color-hairline-light: var(--sl-color-gray-5);
   --sl-color-hairline-shade: var(--sl-color-gray-5);
-  --dosu-surface-subtle: #161616;
-  --dosu-surface-hover: #242421;
-  --dosu-border-strong: #3b3a37;
-  --dosu-code: #161616;
-  --dosu-shadow: 0 12px 36px #0008;
+  --dosu-surface-subtle: #f9f8f5;
+  --dosu-surface-hover: #f5f3ec;
+  --dosu-border-strong: #d6d2c9;
+  --dosu-code: #f9f8f5;
+  --dosu-shadow: 0 12px 36px #1c1c1c1f;
 
   --sl-nav-height: 4rem;
   --sl-menu-button-size: var(--dosu-header-control);
@@ -44,20 +45,22 @@
   --sl-text-h4: 1rem;
 }
 
-:root[data-theme="light"] {
-  --sl-color-black: #fffefc;
-  --sl-color-white: #1c1c1c;
-  --sl-color-gray-1: #34322f;
-  --sl-color-gray-2: #5c5852;
-  --sl-color-gray-3: #69645e;
-  --sl-color-gray-4: #97948d;
-  --sl-color-gray-5: #e6e3da;
-  --sl-color-gray-6: #f5f3ec;
-  --dosu-surface-subtle: #f9f8f5;
-  --dosu-surface-hover: #f5f3ec;
-  --dosu-border-strong: #d6d2c9;
-  --dosu-code: #f9f8f5;
-  --dosu-shadow: 0 12px 36px #1c1c1c1f;
+@media screen {
+  :root[data-theme="dark"] {
+    --sl-color-black: #0e0e0e;
+    --sl-color-white: #f2f1ee;
+    --sl-color-gray-1: #dfddd7;
+    --sl-color-gray-2: #b9b6af;
+    --sl-color-gray-3: #a39f98;
+    --sl-color-gray-4: #64615a;
+    --sl-color-gray-5: #30302e;
+    --sl-color-gray-6: #161616;
+    --dosu-surface-subtle: #161616;
+    --dosu-surface-hover: #242421;
+    --dosu-border-strong: #3b3a37;
+    --dosu-code: #161616;
+    --dosu-shadow: 0 12px 36px #0008;
+  }
 }
 
 @media (50rem <= width < 72rem) {
