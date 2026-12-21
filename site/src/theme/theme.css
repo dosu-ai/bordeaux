@@ -407,3 +407,9 @@ html[data-has-hero]:not([data-has-sidebar]) { --sl-content-width: 72rem; }
   .pagination-links a,
   .expressive-code .copy button { transition: none !important; }
 }
+
+/* Expressive Code keeps its dark colors in print. `--1` holds each token's light color. */
+@media print {
+  .expressive-code { --ec-codeFg: var(--sl-color-white); }
+  .expressive-code .ec-line span { color: var(--1, inherit); }
+}

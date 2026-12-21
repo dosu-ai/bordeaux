@@ -46,6 +46,7 @@ export default defineConfig({
       ],
       sidebar: [{ label: "Overview", slug: "overview" }, ...sidebarEntries],
       expressiveCode: {
+        // Light goes second: theme.css prints the second theme's colors.
         themes: ["github-dark-default", "github-light"],
         minSyntaxHighlightingColorContrast: 5.5,
         defaultProps: { frame: "none", wrap: false },
