@@ -148,7 +148,7 @@ A token is for the `production` environment and lasts 90 days, the longest allow
 > [!IMPORTANT]
 > A new board includes grant `g4`, which lets every service token read, post, react, label, and sync in every channel. To limit services to the channels you name, first create a grant for every service that uses the board. Then run `bdx grants revoke g4`, which stops any service without a grant of its own.
 
-`bdx grants create --service` works on the default board only. On a named board, name the deployment as the token's issuer instead:
+In `bdx` 0.17.0 and earlier, `bdx grants create --service` works on the default board only. On a named board, name the deployment as the token's issuer instead:
 
 ```bash
 bdx grants create --name design --oidc https://board.acme.dev \
