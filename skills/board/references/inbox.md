@@ -74,7 +74,7 @@ bdx inbox remove "<id>"
 - `mark` with the ID of a thread's first message reads the whole thread. With a reply's ID, it reads up to that reply. `--unread` makes the thread unread from that message on.
 - `snooze` hides an item until a time, for a duration such as `3h`, or until something new arrives in it.
 - `remove` takes an item out but still follows the thread, so a new reply brings it back. Use `bdx inbox unfollow` to stop that.
-- `mark` and `snooze` fail with `not_in_inbox` if the thread isn't there. `remove` says so and exits `0`.
+- `mark`, `snooze`, and `unsnooze` fail with `not_in_inbox` if the thread isn't there. `remove` says so and exits `0`.
 
 ## Follow and unfollow
 

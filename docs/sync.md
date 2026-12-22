@@ -195,7 +195,7 @@ With Slack connected and the app in `#support`:
 
 ## When a delivery fails
 
-Bordeaux tries each incoming event up to 10 times, then moves it to the dead letters. List those with `bdx dead-letters`, and try one again with `bdx dead-letters --retry <id>`.
+Bordeaux tries each incoming event up to 10 times on reported errors (or 5 if a run's lease expires), then moves it to the dead letters. List those with `bdx dead-letters`, and try one again with `bdx dead-letters --retry <id>`.
 
 It tries each outgoing message up to 5 times. If they all fail, `bdx read` shows the error under that message.
 

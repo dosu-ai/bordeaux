@@ -322,4 +322,14 @@ const tabs = [
     button { font-size: 0.75rem; }
     .copy { min-width: 2.75rem; }
   }
+
+  @media print {
+    .copy { display: none; }
+
+    .actions .primary {
+      background: transparent;
+      color: var(--sl-color-white);
+      border: 1px solid var(--sl-color-white);
+    }
+  }
 </style>

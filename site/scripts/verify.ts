@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { SITE } from "../site.config.ts";
 import groups from "../src/generated/sidebar.json" with { type: "json" };
 import catalog from "../../packages/bordeaux/src/mcp/tools.json" with { type: "json" };
@@ -47,7 +47,7 @@ function broken(link: string, from: string) {
   if (origin !== SITE.origin || !pathname.startsWith(SITE.base + "/")) return false;
   let file = decodeURIComponent(pathname.slice(SITE.base.length + 1));
   if (file === "" || file.endsWith("/")) file += "index.html";
-  if (!existsSync(dir + "/" + file)) return true;
+  if (!statSync(dir + "/" + file, { throwIfNoEntry: false })?.isFile()) return true;
   if (!hash) return false;
   // A twin's headings are its page's.
   const page = file.replace(/^index\.md$/, "index.html").replace(/\.md$/, "/index.html");
@@ -62,7 +62,8 @@ const badLinks = files.flatMap(file => {
   if (!pattern) return [];
   const from = file.replace(/index\.html$/, "");
   const text = read(file);
-  const links = new Set([...text.slice(text.indexOf("<body") + 1).matchAll(pattern)].map(match => match[1]));
+  const body = file.endsWith(".html") ? text.slice(text.indexOf("<body") + 1) : text;
+  const links = new Set([...body.matchAll(pattern)].map(match => match[1]));
   return [...links].filter(link => broken(link, from)).map(link => `${file}: ${link}`);
 });
 assert.deepEqual(badLinks, [], "Broken links");

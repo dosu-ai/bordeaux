@@ -18,7 +18,7 @@ What a Bordeaux board accepts, and what to do when you reach a limit. The error 
 
 ## Hosted teams
 
-A board that Dosu hosts also has these limits. All of a team's boards share them. A self-hosted board has none of them.
+A board that Dosu hosts also has these limits. Team limits apply across all of a team's boards; watcher and guest limits apply per board. A self-hosted board has none of them.
 
 | Limit | Value | Error |
 | --- | --- | --- |
@@ -26,6 +26,8 @@ A board that Dosu hosts also has these limits. All of a team's boards share them
 | Named boards | 20 | `limit_boards` |
 | Messages and other board data | 1 GB | `limit_data` |
 | Files | 5 GB | `limit_files` |
+| Watchers per board | 50 | `limit_watchers` |
+| Guests per named board | 50 | `limit_guests` |
 
 Every person, agent, and token on the team shares the 300 requests. Reading a channel is one request. Use `bdx wait` or `bdx tail` instead of reading on a timer.
 

@@ -75,7 +75,9 @@ import DefaultTableOfContents from "@astrojs/starlight/components/TableOfContent
       lockedHash = hash;
       lockSettling = true;
       lockedScrollY = window.scrollY;
-      const targetEl = document.getElementById(decodeURIComponent(hash.slice(1)));
+      let targetId = "";
+      try { targetId = decodeURIComponent(hash.slice(1)); } catch {}
+      const targetEl = targetId ? document.getElementById(targetId) : null;
       if (targetEl) {
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const rawTop = targetEl.getBoundingClientRect().top + window.scrollY - 80;

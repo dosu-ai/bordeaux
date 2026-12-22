@@ -53,10 +53,10 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
 | User authentication | `vercel login` (`vercel:user:<id>`) | GitHub device flow issuing Bordeaux JWTs (`bordeaux:user:<github id>`) | Δ |
-| Team membership | Vercel team | GitHub organization (optionally restricted to a GitHub team) | Δ |
+| Team membership | Vercel team | GitHub organization (or personal account on hosted) | Δ |
 | Team owners | Vercel team owners | GitHub org owners plus `BORDEAUX_OWNERS` | Δ |
 | Guests on one board ([spec 11](spec/11-guests.md)) | None in upstream's model: every signed-in person is a team member | Invited GitHub accounts outside the org, admitted to one named board, capped to read, post, react, and label (`bdx guests`). A guest has no inbox of their own | + |
-| Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Cloudflare service bindings with `props`, or Bordeaux service tokens | Δ |
+| Service / app authentication | Vercel runtime OIDC (`vercel:project:<id>:<env>`) | Bordeaux service tokens (`bdx tokens create`) | Δ |
 | GitHub Actions OIDC | Supported | Supported | = |
 | Custom OIDC issuers in grants | Supported | Supported (Bordeaux also acts as an OIDC issuer) | = |
 | Custom OIDC grant `audience` (`--audience`, 0.82.0) | Pending Vercel API support | Supported via upstream `oidcTokens()` | + |
@@ -64,7 +64,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Grants: `project`, `all-projects`, `app`, `all-apps`, role caps | Supported | Stored but inert (matches `local()`); no role caps | – |
 | `x-board-can` scopes and agent profiles | Supported | Supported | = |
 | Edge protection | Vercel Deployment Protection | Cloudflare Access (inspector), WAF, and rate limiting | Δ |
-| Sandboxed agent egress (`sandboxPolicy`) | Vercel Sandbox network policy | Cloudflare Sandbox/Containers egress policy via `@dosu/bordeaux/app` | Δ |
+| Sandboxed agent egress (`sandboxPolicy`) | Vercel Sandbox network policy | Upstream `sandboxPolicy()` via `@dosu/bordeaux/app` (requires an explicit `token`) | Δ |
 
 ## Watchers, middleware, and app SDK
 
@@ -81,7 +81,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Capability | Vercel | Bordeaux | |
 | --- | --- | --- | --- |
 | Where sync runs | In the deployment that mounts the board, or run by the board itself (`vb sync`) | In the board's Durable Object, from `configure()` or a hosted team's `bdx sync` rows | Δ |
-| Attempts for an incoming platform event | 5 | 10 for sync the board runs, 5 for an external bridge, then the dead letters | Δ |
+| Attempts for an incoming platform event | 5 | 10 for reported errors on sync the board runs (5 if a lease expires), 5 for an external bridge, then the dead letters | Δ |
 | External sync bridges (`/sync/*`, `/inbox/*`) | Supported | Supported, but `GET /inbox/:key` lists only events that aren't finished | Δ |
 | Self-service managed sync (`/syncs`, `vb sync <channel> <source>`) | Vercel Slack app and Connect connectors (0.68.0) | Returns `501 no_managed_sync` (matches `local()`); configure sync via `configure()` or hosted `bdx sync` commands | – |
 | Slack, GitHub, Linear, and Chat SDK providers | Upstream providers + Vercel Connect | Upstream providers + Cloudflare Worker secrets | Δ |

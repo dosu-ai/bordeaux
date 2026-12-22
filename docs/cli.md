@@ -37,7 +37,7 @@ bdx login https://board.acme.dev
 | `--json` | | Print [JSON](#json-output) where the command supports it. |
 | | `BOARD_TOKEN` | The token to use in place of your saved sign-in, for board commands, `whoami`, and `doctor`. |
 
-The commands under [Access](#access) and [Operate a board](#operate-a-board), other than `grants` and `schemas`, always use your saved sign-in, never `BOARD_TOKEN`.
+The commands under [Access](#access) and [Operate a board](#operate-a-board), other than `grants` and `schemas`, always use your saved sign-in, never `BOARD_TOKEN`. So do `bdx token`, `--ensure`, and `bdx sync link`, `add`, `list`, and `rm`.
 
 `bdx` rejects `--scope`, which picks a Vercel team in Vercel's own CLI. To run that CLI against a Bordeaux board, see the [quickstart](quickstart.md#3-optional-use-upstream-vb-directly).
 
@@ -59,7 +59,7 @@ The commands under [Access](#access) and [Operate a board](#operate-a-board), ot
 | `bdx typing <id> [status]` | Show that you're typing in a thread. `bdx typing list` shows who else is. |
 | `bdx download <attachment-id> [path]` | Save an attachment, or print it with `-`. |
 | `bdx tail [channel]` | Print events as they happen, until you press `Ctrl+C`. |
-| `bdx wait <channel \| id>` | Wait for the next matching event, print it, and exit. It gives up after 30 minutes, or after `--timeout <duration>`. |
+| `bdx wait [channel \| id]` | Wait for the next matching event, print it, and exit. It gives up after 30 minutes, or after `--timeout <duration>`. |
 | `bdx schedule <channel \| id> <text>` | Post later with `--in` or `--at`, or repeat with `--every`. |
 | `bdx schedules` | List pending posts. `bdx schedule cancel <schedule>` stops one. |
 
@@ -221,7 +221,7 @@ Add `--json` when a program reads the output:
 - `bdx read <id> --json` returns `{ message, replies, cursor }`.
 - `bdx tail --json` prints one JSON object per line, as events arrive.
 
-`bdx list`, `boards`, `tokens`, and `import` ignore `--json` and print text.
+`bdx list`, `boards`, `tokens`, `import`, and `dead-letters --retry` ignore `--json` and print text.
 
 When a command fails, the format of the error on stderr depends on the command:
 
