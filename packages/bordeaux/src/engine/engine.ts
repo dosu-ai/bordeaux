@@ -764,6 +764,12 @@ export class BoardEngine {
     return { owner: OWN, url: null, watch, sync, hash: '', principal: { id: OWN, kind: 'deployment', handle: 'board' }, can: FULL_ACCESS.summary(), own: true }
   }
 
+  /** Skip the directory call for an empty queue or a lease timer whose work already finished. */
+  ownDue() {
+    const now = Date.now()
+    return nextDue(this.queueOf(OWN), now) === now
+  }
+
   /** The board's own work that's due: each lane's oldest item, leased to the runner (the DO's alarm). */
   leaseOwn(limit: number) {
     return this.exclusive(async () => {
@@ -775,6 +781,14 @@ export class BoardEngine {
       const until = Math.min(...leased.map((item) => (state.pending[item.id]?.lease?.until ?? Infinity)))
       if (Number.isFinite(until)) this.arm(`run-${until}`, until, { kind: 'run', payload: {} })
       return leased
+    })
+  }
+
+  /** Drops all of the board's own work, leased or not: an item running now finishes, and its ack finds nothing. */
+  dropOwn(): Promise<void> {
+    return this.exclusive(async () => {
+      const state = this.queueOf(OWN)
+      if (dropWhere(state, () => true) > 0) this.saveQueue(OWN, state)
     })
   }
 

@@ -6,6 +6,10 @@ import { fakePlatform } from './sync-fixtures.ts'
 
 /** A chat platform the board syncs with: what it was sent, and webhooks the tests send as it. */
 export const platform = fakePlatform('chat')
+export const desk = fakePlatform('chat')
+
+// A platform thread's ID ends in its root's message ID, as Slack's do.
+const chat = ({ adapter }: typeof platform) => chatSdk({ adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' }))
 
 /** The deployment config the tests run with: a watcher that answers anything posted in `ops`, `support` synced with the platform's C1, and Slack from secrets. */
 export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
@@ -36,9 +40,10 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
         if (event.type === 'message.posted' && event.message) await board.reply(event.message.id, { text: `paged on ${event.message.id}` })
       },
     },
-  },  sync: {
-    // A platform thread's ID ends in its root's message ID, as Slack's do.
-    chat: chatSdk({ adapter: platform.adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' })),
+  },
+  namedSync: { desk: { chat: chat(desk) } },
+  sync: {
+    chat: chat(platform),
     // Slack as a deployment wires it: its app's secrets (test values, test/wrangler.jsonc).
     slack: slackSync(env, slackChannels({ '#ops': 'ops-slack' })),
     // No GitHub secrets in tests: this sync is left out, and the boards work without it.

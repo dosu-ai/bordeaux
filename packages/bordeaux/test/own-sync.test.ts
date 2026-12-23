@@ -1,14 +1,14 @@
-import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { env, evictDurableObject, runDurableObjectAlarm, SELF } from 'cloudflare:test'
+import { describe, expect, it, vi } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
-import { platform } from './config.ts'
+import { desk, platform } from './config.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
-const board = () => env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
+const board = (name: string | null = null) => env.BOARD.get(env.BOARD.idFromName(boardKey('default', name)))
 /** Runs the board's own work until `done` holds, as its alarm would. */
-async function until<T>(done: () => Promise<T | undefined | null | false>): Promise<T> {
+async function until<T>(done: () => Promise<T | undefined | null | false>, name: string | null = null): Promise<T> {
   for (const deadline = Date.now() + 4000; Date.now() < deadline; ) {
-    await runDurableObjectAlarm(board())
+    await runDurableObjectAlarm(board(name))
     const found = await done()
     if (found) return found
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -41,5 +41,116 @@ describe("a deployment's own sync", () => {
     await api(token, 'POST', '/messages', { re: root.id, text: 'me, with @nia/claude/7' }, { 'x-board-profile': 'claude/812' })
     const sent = await until(async () => platform.posts.find((post) => post.text.includes('me, with')))
     expect(JSON.parse(sent.text).markdown).toBe('**claude via nia**: me, with claude')
+  })
+})
+
+describe("a named board's own sync", () => {
+  it('keeps discovery, webhooks, credentials and health on the selected board', async () => {
+    const owner = await tokenFor(1, 'owner')
+    const hook = (name: string) => SELF.fetch(`${BASE}/b/${name}/webhooks/chat`, { method: 'POST' })
+    expect((await hook('desk')).status).toBe(404)
+    for (const name of ['Desk', 'other']) await api(owner, 'POST', '/admin/boards', { name })
+    expect((await api(owner, 'GET', '/b/desk/')).body.sync).toEqual([{ key: 'chat', platform: 'chat' }])
+    expect((await api(owner, 'GET', '/b/other/')).body.sync).toEqual([])
+    expect((await hook('other')).status).toBe(404)
+    expect((await api(owner, 'POST', '/b/desk/messages', { channel: 'ops', text: 'wrong audience' })).status).toBe(401)
+    expect((await api(owner, 'GET', '/admin/health?board=Desk')).body.sync).toEqual([{ key: 'chat', platform: 'chat', ok: true }])
+    expect((await api(owner, 'GET', '/admin/health?board=other')).body.sync).toEqual([])
+  })
+
+  async function queueReply(id: string, text: string) {
+    const owner = await tokenFor(1, 'owner')
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const body = JSON.stringify({ type: 'message', threadId: `chat:C1:${id}`, id, text: `question ${id}`, user: 'U2' })
+    expect((await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })).status).toBe(200)
+    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === `question ${id}`), 'desk')
+    expect(root.from).toBe('chat')
+
+    const post = vi.spyOn(desk.adapter, 'postMessage').mockRejectedValue(new Error('offline'))
+    try {
+      await api(token, 'POST', '/b/desk/messages', { re: root.id, text })
+      await until(async () => post.mock.calls.length > 0, 'desk')
+    } finally {
+      post.mockRestore()
+    }
+    return { owner, root }
+  }
+
+  it('retries a reply after eviction and redacts through the same provider', async () => {
+    const { owner, root } = await queueReply('300', 'on my way')
+    await evictDurableObject(board('desk'))
+    const sent = await until(async () => desk.posts.find((post) => post.text.includes('on my way')), 'desk')
+    expect(sent.threadId).toBe('chat:C1:300')
+    expect(platform.posts.some((post) => post.text.includes('on my way'))).toBe(false)
+    const done = await api(owner, 'POST', `/admin/messages/${root.id}/redact?board=desk`, { reason: 'private', everywhere: true })
+    expect(done.body.everywhere).toEqual({ deleted: true, target: 'chat:C1:300' })
+    expect(desk.deletes).toContainEqual({ threadId: 'chat:C1:300', messageId: '300' })
+    expect(platform.deletes).toEqual([])
+  })
+
+  it("takes turns between threads, so a busy one doesn't hold up another", async () => {
+    const owner = await tokenFor(1, 'owner')
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const [busy, quiet] = await Promise.all(
+      ['600', '601'].map(async (id) => {
+        const body = JSON.stringify({ type: 'message', threadId: `chat:C1:${id}`, id, text: `question ${id}`, user: 'U2' })
+        await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+        return until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === `question ${id}`), 'desk')
+      }),
+    )
+    // The busy thread's first reply waits at the platform while the rest queue up behind it.
+    const send = desk.adapter.postMessage.bind(desk.adapter)
+    const gate = Promise.withResolvers<void>()
+    const post = vi.spyOn(desk.adapter, 'postMessage').mockImplementation(async (...args) => {
+      await gate.promise
+      return send(...args)
+    })
+    try {
+      await api(token, 'POST', '/b/desk/messages', { re: busy.id, text: 'busy 0' })
+      // The board's own alarm runs these: a second run beside it would take the quiet thread itself.
+      await vi.waitFor(() => expect(post).toHaveBeenCalled())
+      for (const n of [1, 2, 3, 4]) await api(token, 'POST', '/b/desk/messages', { re: busy.id, text: `busy ${n}` })
+      await api(token, 'POST', '/b/desk/messages', { re: quiet.id, text: 'quiet' })
+      await vi.waitFor(async () => {
+        const { queues } = (await api(owner, 'GET', '/admin/health?board=desk')).body
+        expect(queues.find((queue: { owner: string }) => queue.owner === '@board').pending).toBeGreaterThanOrEqual(6)
+      })
+      gate.resolve()
+      const at = (text: string) => desk.posts.findIndex((sent) => sent.text.includes(text))
+      await vi.waitFor(() => expect(Math.min(at('busy 4'), at('quiet'))).toBeGreaterThanOrEqual(0), 4000)
+      expect(at('quiet')).toBeLessThan(at('busy 4'))
+    } finally {
+      gate.resolve()
+      post.mockRestore()
+    }
+  })
+
+  it('drops queued replies when the board is deleted, so one made again by its name sends none', async () => {
+    const { owner } = await queueReply('400', 'queued before deletion')
+    expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
+
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:500', id: '500', text: 'new question', user: 'U2' })
+    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === 'new question'), 'desk')
+    await api(token, 'POST', '/b/desk/messages', { re: root.id, text: 'sent after' })
+    await until(async () => desk.posts.some((post) => post.text.includes('sent after')), 'desk')
+    expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
+  })
+
+  it('drops what was queued after the delete, once its retry finds the board gone', async () => {
+    const { owner } = await queueReply('410', 'queued by a stale isolate')
+    // Deleted in the directory alone: the board isn't told, as when its delete call fails.
+    await env.DIRECTORY.get(env.DIRECTORY.idFromName('default')).deleteBoard('desk')
+    await evictDurableObject(board('desk'))
+    await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
+    await runDurableObjectAlarm(board('desk'))
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    expect((await api(owner, 'GET', '/admin/health?board=desk')).body.queues.find((queue: { owner: string }) => queue.owner === '@board')?.pending ?? 0).toBe(0)
+    expect(desk.posts.some((post) => post.text.includes('queued by a stale isolate'))).toBe(false)
   })
 })

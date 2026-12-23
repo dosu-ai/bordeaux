@@ -9,6 +9,7 @@ import { derivedId } from '../upstream/client/ids.ts'
 import { ref } from '../upstream/server/feed.ts'
 import { indexOf } from '../upstream/server/feed.ts'
 import { bindingOf } from '../worker/backend.ts'
+import { directory } from '../worker/auth.ts'
 import { boardOf } from '../worker/boards.ts'
 import { configOf } from '../worker/config.ts'
 import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
@@ -244,11 +245,20 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
    * `receive`, one item per lane at a time. One that throws is tried again later.
    */
   private async runOwn() {
+    const { team, name } = this.boardRef()
     const binding = this.binding()
     if (!binding) return
+    const named = team?.id === 'default' && name !== null
     const until = Date.now() + 10 * 60_000
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
     while (Date.now() < until) {
+      // A deleted board sends nothing more. The directory is asked before each batch, without the
+      // Worker's existence cache: an isolate that still has the board cached can queue work after
+      // the delete dropped what was there.
+      if (named) {
+        if (!this.engine.ownDue()) return
+        if (!(await directory(this.env, team).hasBoard(name.toLowerCase()))) return this.engine.dropOwn()
+      }
       const items = await this.engine.leaseOwn(10)
       if (items.length === 0) return
       for (const item of items) {
@@ -277,6 +287,14 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     if (error === undefined) return this.engine.ackOwn(item.id, item.lease)
     this.engine.noteFailure(item.queue, item.id, item.attempt + 1, error)
     await this.engine.ackOwn(item.id, item.lease, (((error as Error)?.message || String(error)) || 'failed').slice(0, 500))
+  }
+
+  /** Drops the sync work the board has queued: it was deleted, and one made again by its name starts with none. */
+  async dropOwn(): Promise<void> {
+    return this.reloader.spell(async () => {
+      await this.engine.ready
+      await this.engine.dropOwn()
+    })
   }
 
   /** The board's own runs, and matches, that failed lately, newest first, for an operator to read. */

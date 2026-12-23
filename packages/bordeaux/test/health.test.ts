@@ -1,6 +1,8 @@
-import { env, SELF } from 'cloudflare:test'
+import { createScheduledController, env, SELF } from 'cloudflare:test'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { linearSync, teams } from '../src/sync/index.ts'
+import worker, { configure } from '../src/worker/index.ts'
+import { testConfig } from './config.ts'
 import { checkSync } from '../src/worker/health.ts'
 import { api, BASE, tokenFor } from './helpers.ts'
 
@@ -34,7 +36,7 @@ describe('health', () => {
     expect((await health(await tokenFor(1, 'owner'), '?board=nowhere')).body.error.code).toBe('no_board')
   })
 
-  it("signs a Linear app in, which is what turns on Linear's webhooks for it", async () => {
+  it("signs a named board's Linear app in on the cron only once the board exists", async () => {
     const asked: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
@@ -44,14 +46,24 @@ describe('health', () => {
     })
     // Test values: no Linear app has these.
     const linear = linearSync({ LINEAR_CLIENT_ID: 'test-id', LINEAR_CLIENT_SECRET: 'test-only', LINEAR_WEBHOOK_SECRET: 'test-only' } as never, teams({ ENG: 'eng' }))
-    expect(await checkSync(env as never, { linear })).toEqual([{ key: 'linear', platform: 'linear', ok: true }])
-    expect(asked).toContain('api.linear.app/oauth/token')
+    configure({ namedSync: { desk: { linear } } })
+    try {
+      const cron = createScheduledController({ cron: '*/15 * * * *' })
+      await worker.scheduled(cron, env)
+      expect(asked).not.toContain('api.linear.app/oauth/token')
+      await api(await tokenFor(1, 'owner'), 'POST', '/admin/boards', { name: 'desk' })
+      await worker.scheduled(cron, env)
+      expect(asked).toContain('api.linear.app/oauth/token')
+      expect(await checkSync({ linear: linear! })).toEqual([{ key: 'linear', platform: 'linear', ok: true }])
+    } finally {
+      configure(testConfig)
+    }
   })
 
   it("says which sync can't reach its platform, and why", async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ error: 'invalid_client' }, { status: 401 }))
     const linear = linearSync({ LINEAR_CLIENT_ID: 'test-id', LINEAR_CLIENT_SECRET: 'wrong', LINEAR_WEBHOOK_SECRET: 'test-only' } as never, teams({ ENG: 'eng' }))
-    const [found] = await checkSync(env as never, { linear })
+    const [found] = await checkSync({ linear: linear! })
     expect(found).toMatchObject({ key: 'linear', ok: false, error: expect.stringContaining('Linear') })
   })
 })
