@@ -318,6 +318,11 @@ export class DirectoryDO extends DurableObject<BordeauxEnv> {
     return this.ctx.storage.sql.exec('select 1 from bx_boards where name = ?', name).toArray().length > 0
   }
 
+  /** Whether the team had a board named `name` and has none now. */
+  async deletedBoard(name: string): Promise<boolean> {
+    return !(await this.hasBoard(name)) && this.ctx.storage.sql.exec('select 1 from bx_deleted_boards where name = ?', name).toArray().length > 0
+  }
+
   /** Makes a named board, or finds the one there (false), or makes none past `max` boards ('full'). */
   async createBoard(name: string, by: string, max = Infinity): Promise<boolean | 'full'> {
     if (await this.hasBoard(name)) return false

@@ -43,6 +43,9 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
   if (pathname === '/admin/boards' && request.method === 'POST') {
     const { name } = (await request.json().catch(() => ({}))) as { name?: string }
     if (!name || !BOARD_NAME.test(name)) return error(400, 'invalid_request', 'name: 1 to 64 letters, numbers, and ._-, other than default')
+    // A deleted board by this name may have sync queued still, some of it since the delete, from an
+    // isolate that had the board cached. It goes first, so the new board never sends it.
+    if (await dir.deletedBoard(name.toLowerCase())) await retried(() => env.BOARD.get(env.BOARD.idFromName(boardKey(team.id, name)))).dropOwn()
     const created = await dir.createBoard(name.toLowerCase(), who.principal, team.limits?.boards)
     if (created === 'full') return error(403, 'limit_boards', `this team has its ${team.limits!.boards} named boards: delete one first (bdx boards rm)`)
     return Response.json({ board: { name: name.toLowerCase(), url: boardUrl(team, name) }, created }, { status: created ? 201 : 200 })
@@ -52,8 +55,6 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
     if (!manages(who)) return error(403, 'forbidden', "this token can't delete boards: it needs manage at *")
     const deleted = await dir.deleteBoard(deleting[1]!.toLowerCase())
     forget(team, deleting[1]!)
-    // Should this fail, the board's next run finds it deleted and drops the queue then.
-    if (deleted) await retried(() => env.BOARD.get(env.BOARD.idFromName(boardKey(team.id, deleting[1]!)))).dropOwn().catch((thrown: unknown) => console.error('[bordeaux] delete: the board kept its queue:', (thrown as Error)?.message ?? thrown))
     return Response.json({ deleted })
   }
 

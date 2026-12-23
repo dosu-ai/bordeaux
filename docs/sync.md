@@ -131,8 +131,8 @@ export default {
 ```
 
 Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board
-drops the sync it had queued, so those replies never reach Slack, even if you create the
-board again. Its messages stay.
+drops the sync it had queued, even if you create the board again. A batch of up to 10
+already on its way to Slack still finishes. The board's messages stay.
 
 Sync follows conversations, including thread backfill, replies, edits, deletions and
 reactions. It skips posts marked `--no-sync`. For task changes, grants and other events

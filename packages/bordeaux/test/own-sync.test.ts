@@ -1,4 +1,4 @@
-import { env, evictDurableObject, runDurableObjectAlarm, SELF } from 'cloudflare:test'
+import { env, evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
 import { desk, platform } from './config.ts'
@@ -127,7 +127,7 @@ describe("a named board's own sync", () => {
     }
   })
 
-  it('drops queued replies when the board is deleted, so one made again by its name sends none', async () => {
+  it("sends none of a deleted board's queued replies from one made again by its name", async () => {
     const { owner } = await queueReply('400', 'queued before deletion')
     expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
     await api(owner, 'POST', '/admin/boards', { name: 'desk' })
@@ -142,15 +142,33 @@ describe("a named board's own sync", () => {
     expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
   })
 
-  it('drops what was queued after the delete, once its retry finds the board gone', async () => {
+  it('drops queued replies once a retry finds the board deleted', async () => {
     const { owner } = await queueReply('410', 'queued by a stale isolate')
-    // Deleted in the directory alone: the board isn't told, as when its delete call fails.
-    await env.DIRECTORY.get(env.DIRECTORY.idFromName('default')).deleteBoard('desk')
+    expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
     await evictDurableObject(board('desk'))
     await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
     await runDurableObjectAlarm(board('desk'))
-    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
-    expect((await api(owner, 'GET', '/admin/health?board=desk')).body.queues.find((queue: { owner: string }) => queue.owner === '@board')?.pending ?? 0).toBe(0)
+    expect((await board('desk').health()).queues.find((queue) => queue.owner === '@board')?.pending ?? 0).toBe(0)
     expect(desk.posts.some((post) => post.text.includes('queued by a stale isolate'))).toBe(false)
+  })
+
+  it("keeps a queued reply through a long stretch when the directory doesn't answer", async () => {
+    await queueReply('420', 'after the outage')
+    /** Runs the board's timers now, however long they'd wait. */
+    const soon = async () => {
+      await runInDurableObject(board('desk'), async (_instance, state) => void state.storage.sql.exec('update bx_timers set due_at = 0'))
+      await runDurableObjectAlarm(board('desk'))
+    }
+    // The board's own way to the directory is cut, before its first retry is due.
+    let asked = 0
+    const cut = { idFromName: () => null, get: () => ({ hasBoard: async () => (asked++, Promise.reject(new Error('unreachable'))) }) }
+    const swap = (DIRECTORY: unknown) => runInDurableObject(board('desk'), async (instance) => void Object.assign(instance, { env: { ...env, DIRECTORY } }))
+    await swap(cut)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    for (let tries = 0; tries < 12; tries++) await soon() // more than the 10 a timer gets
+    expect(asked).toBeGreaterThan(10)
+    await swap(env.DIRECTORY)
+    await soon()
+    await vi.waitFor(() => expect(desk.posts.some((post) => post.text.includes('after the outage'))).toBe(true))
   })
 })
