@@ -233,8 +233,8 @@ now answers those waits and resets the board (see "Deploys").
     token is for.
   - The DirectoryDO keeps the board names (`bdx boards create`, `bdx list`). Anyone the default
     board lets in makes one, as `ensure` does on Vercel; deleting one takes `manage` at `*`,
-    drops its queued sync, and leaves its Durable Object's other data in place. Another isolate can serve a deleted board for up
-    to 5 minutes.
+    drops its queued sync, and leaves its Durable Object's other data in place. Another isolate
+    can serve a deleted board for up to 5 minutes.
   - Grants are per board, as upstream has them.
 - **Teams.** A self-hosted deployment is one team ([QUESTIONS Q4](../QUESTIONS.md#q4)), whose
   DO keys start `default/`. A hosted deployment serves many teams, one per GitHub org, each

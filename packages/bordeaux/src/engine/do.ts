@@ -224,7 +224,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
         }
         if (timer.kind === 'lease.due') await this.engine.leaseDue(timer.payload, timer.name)
         else if (timer.kind === 'wake') await this.wake(timer)
-        else if (timer.kind === 'run') await this.runOwn()
+        else if (timer.kind === 'run') await this.runOwn(timer)
         else if (timer.kind === 'deliver') {
           // One pass sends all that's due, however many timers came due with it.
           if (!delivered) await this.deliverEvents()
@@ -244,7 +244,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
    * match and each sync delivery through board()'s `run`, and each platform event through its
    * `receive`, one item per lane at a time. One that throws is tried again later.
    */
-  private async runOwn() {
+  private async runOwn(timer: Timer) {
     const { team, name } = this.boardRef()
     const binding = this.binding()
     if (!binding) return
@@ -253,11 +253,18 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
     while (Date.now() < until) {
       // A deleted board sends nothing more. The directory is asked before each batch, without the
-      // Worker's existence cache: an isolate that still has the board cached can queue work after
-      // the delete dropped what was there.
+      // Worker's existence cache. With no answer the work waits: it isn't a try, or a long outage
+      // would use up the timer's and leave the queue with none.
       if (named) {
         if (!this.engine.ownDue()) return
-        if (!(await directory(this.env, team).hasBoard(name.toLowerCase()))) return this.engine.dropOwn()
+        let here: boolean
+        try {
+          here = await directory(this.env, team).hasBoard(name.toLowerCase())
+        } catch (error) {
+          console.error("[bordeaux] sync waits: the directory didn't answer:", (error as Error)?.message ?? error)
+          return this.engine.later(timer, Date.now() + 60_000)
+        }
+        if (!here) return this.engine.dropOwn()
       }
       const items = await this.engine.leaseOwn(10)
       if (items.length === 0) return
@@ -289,7 +296,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     await this.engine.ackOwn(item.id, item.lease, (((error as Error)?.message || String(error)) || 'failed').slice(0, 500))
   }
 
-  /** Drops the sync work the board has queued: it was deleted, and one made again by its name starts with none. */
+  /** Drops the sync work the board has queued: a board made again by a deleted one's name starts with none. */
   async dropOwn(): Promise<void> {
     return this.reloader.spell(async () => {
       await this.engine.ready
