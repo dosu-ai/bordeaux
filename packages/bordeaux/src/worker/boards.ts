@@ -56,12 +56,9 @@ function teamProviders(env: BordeauxEnv, team: Team): Record<string, SyncProvide
 export function syncOf(env: BordeauxEnv, team: Team, name: string | null): Record<string, SyncProvider> {
   if (env.BORDEAUX_HOSTED_URL) return name === null ? teamProviders(env, team) : {}
   const { sync, namedSync } = configOf(env)
-  let own = sync
-  if (name !== null) {
-    const key = name.toLowerCase()
-    if (!namedSync || !Object.hasOwn(namedSync, key)) return {}
-    own = namedSync[key]
-  }
+  const key = name?.toLowerCase()
+  // Its own keys only: `constructor` is a name a board may have.
+  const own = key === undefined ? sync : namedSync && Object.hasOwn(namedSync, key) ? namedSync[key] : undefined
   return Object.fromEntries(Object.entries(own ?? {}).filter((entry): entry is [string, SyncProvider] => entry[1] !== null))
 }
 

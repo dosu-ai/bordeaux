@@ -75,9 +75,9 @@ export async function scheduledCheck(env: BordeauxEnv) {
     }
   }
   await check(null)
-  const named = configOf(env).namedSync
-  if (!named) return
-  for (const { name } of await directory(env, team).boards()) if (Object.hasOwn(named, name)) await check(name)
+  if (!configOf(env).namedSync) return
+  // A board `namedSync` doesn't list has no providers to check.
+  await Promise.all((await directory(env, team).boards()).map(({ name }) => check(name)))
 }
 
 /** The daily cron: retention on every one of the team's boards, logging what went. */

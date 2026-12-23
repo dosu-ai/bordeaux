@@ -89,6 +89,44 @@ describe("a named board's own sync", () => {
     expect(platform.deletes).toEqual([])
   })
 
+  it("takes turns between threads, so a busy one doesn't hold up another", async () => {
+    const owner = await tokenFor(1, 'owner')
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const [busy, quiet] = await Promise.all(
+      ['600', '601'].map(async (id) => {
+        const body = JSON.stringify({ type: 'message', threadId: `chat:C1:${id}`, id, text: `question ${id}`, user: 'U2' })
+        await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+        return until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === `question ${id}`), 'desk')
+      }),
+    )
+    // The busy thread's first reply waits at the platform while the rest queue up behind it.
+    const send = desk.adapter.postMessage.bind(desk.adapter)
+    const gate = Promise.withResolvers<void>()
+    const post = vi.spyOn(desk.adapter, 'postMessage').mockImplementation(async (...args) => {
+      await gate.promise
+      return send(...args)
+    })
+    try {
+      await api(token, 'POST', '/b/desk/messages', { re: busy.id, text: 'busy 0' })
+      // The board's own alarm runs these: a second run beside it would take the quiet thread itself.
+      await vi.waitFor(() => expect(post).toHaveBeenCalled())
+      for (const n of [1, 2, 3, 4]) await api(token, 'POST', '/b/desk/messages', { re: busy.id, text: `busy ${n}` })
+      await api(token, 'POST', '/b/desk/messages', { re: quiet.id, text: 'quiet' })
+      await vi.waitFor(async () => {
+        const { queues } = (await api(owner, 'GET', '/admin/health?board=desk')).body
+        expect(queues.find((queue: { owner: string }) => queue.owner === '@board').pending).toBeGreaterThanOrEqual(6)
+      })
+      gate.resolve()
+      const at = (text: string) => desk.posts.findIndex((sent) => sent.text.includes(text))
+      await vi.waitFor(() => expect(Math.min(at('busy 4'), at('quiet'))).toBeGreaterThanOrEqual(0), 4000)
+      expect(at('quiet')).toBeLessThan(at('busy 4'))
+    } finally {
+      gate.resolve()
+      post.mockRestore()
+    }
+  })
+
   it('holds a queued reply while deleted and retries it on new sync work after recreation', async () => {
     const { owner } = await queueReply('400', 'queued before deletion')
     expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)

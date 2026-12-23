@@ -92,8 +92,9 @@ from [04](04-watchers.md#queue-semantics). The Worker is the queue's own registr
 - Self-hosted deployments give the default board `sync` and named boards `namedSync[name]`.
   The Worker and the board's DO pass the same providers to upstream's `board()`, including
   after eviction. Each board handles its own `/webhooks/<key>` under its board URL.
-  Before each named delivery the DO checks the directory directly. Deletion leaves the
-  queue intact but stops new deliveries. An in-flight call can finish.
+  Before each batch on a named board (one item from each of up to 10 lanes) the DO checks the
+  directory directly. Deletion leaves the queue intact but stops new batches. A batch already
+  leased can finish.
 - The pipelines run in the board's DO, not the Worker ([08](08-cloudflare.md#consumers-and-the-worker)).
 - The inbox is queue `@inbox:<key>` in `bx_queues`, not a table of its own. A raw payload is
   kept with its item until it's handled; one over 256 KB of JSON is cut short as it's pushed,
