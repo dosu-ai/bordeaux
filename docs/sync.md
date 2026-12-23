@@ -130,9 +130,9 @@ export default {
 } satisfies typeof worker
 ```
 
-Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board stops
-new deliveries but keeps its queue. Recreating the name alone doesn't restart sync.
-A later sync event or retry alarm can still send queued replies from before deletion.
+Check both boards with `bdx health` and `bdx health --name desk`. Deleting a board
+drops the sync it had queued, so those replies never reach Slack, even if you create the
+board again. Its messages stay.
 
 Sync follows conversations, including thread backfill, replies, edits, deletions and
 reactions. It skips posts marked `--no-sync`. For task changes, grants and other events

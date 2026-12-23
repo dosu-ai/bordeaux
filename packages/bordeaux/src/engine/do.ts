@@ -252,9 +252,13 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const until = Date.now() + 10 * 60_000
     const runMs = Number(this.env.BORDEAUX_RUN_TIMEOUT_MS) || RUN_MS
     while (Date.now() < until) {
-      // Deleting a board leaves its queue in place. Check the directory before each batch on a
-      // named board, even on a retry or after eviction, without the Worker's existence cache.
-      if (named && (!this.engine.ownDue() || !(await directory(this.env, team).hasBoard(name.toLowerCase())))) return
+      // A deleted board sends nothing more. The directory is asked before each batch, without the
+      // Worker's existence cache: an isolate that still has the board cached can queue work after
+      // the delete dropped what was there.
+      if (named) {
+        if (!this.engine.ownDue()) return
+        if (!(await directory(this.env, team).hasBoard(name.toLowerCase()))) return this.engine.dropOwn()
+      }
       const items = await this.engine.leaseOwn(10)
       if (items.length === 0) return
       for (const item of items) {
@@ -283,6 +287,14 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     if (error === undefined) return this.engine.ackOwn(item.id, item.lease)
     this.engine.noteFailure(item.queue, item.id, item.attempt + 1, error)
     await this.engine.ackOwn(item.id, item.lease, (((error as Error)?.message || String(error)) || 'failed').slice(0, 500))
+  }
+
+  /** Drops the sync work the board has queued: it was deleted, and one made again by its name starts with none. */
+  async dropOwn(): Promise<void> {
+    return this.reloader.spell(async () => {
+      await this.engine.ready
+      await this.engine.dropOwn()
+    })
   }
 
   /** The board's own runs, and matches, that failed lately, newest first, for an operator to read. */

@@ -127,18 +127,30 @@ describe("a named board's own sync", () => {
     }
   })
 
-  it('holds a queued reply while deleted and retries it on new sync work after recreation', async () => {
+  it('drops queued replies when the board is deleted, so one made again by its name sends none', async () => {
     const { owner } = await queueReply('400', 'queued before deletion')
     expect((await api(owner, 'DELETE', '/admin/boards/desk')).body.deleted).toBe(true)
+    await api(owner, 'POST', '/admin/boards', { name: 'desk' })
+    await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
+
+    const token = await tokenFor(1, 'owner', `${BASE}/b/desk`)
+    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:500', id: '500', text: 'new question', user: 'U2' })
+    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
+    const root = await until(async () => (await api(token, 'GET', '/b/desk/messages?channel=support')).body.messages?.find((m: { text: string }) => m.text === 'new question'), 'desk')
+    await api(token, 'POST', '/b/desk/messages', { re: root.id, text: 'sent after' })
+    await until(async () => desk.posts.some((post) => post.text.includes('sent after')), 'desk')
+    expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
+  })
+
+  it('drops what was queued after the delete, once its retry finds the board gone', async () => {
+    const { owner } = await queueReply('410', 'queued by a stale isolate')
+    // Deleted in the directory alone: the board isn't told, as when its delete call fails.
+    await env.DIRECTORY.get(env.DIRECTORY.idFromName('default')).deleteBoard('desk')
     await evictDurableObject(board('desk'))
     await new Promise((resolve) => setTimeout(resolve, 1100)) // past the first retry
     await runDurableObjectAlarm(board('desk'))
-    expect(desk.posts.some((post) => post.text.includes('queued before deletion'))).toBe(false)
-
     await api(owner, 'POST', '/admin/boards', { name: 'desk' })
-    const body = JSON.stringify({ type: 'message', threadId: 'chat:C1:500', id: '500', text: 'new question', user: 'U2' })
-    await SELF.fetch(`${BASE}/b/desk/webhooks/chat`, { method: 'POST', body })
-    const sent = await until(async () => desk.posts.find((post) => post.text.includes('queued before deletion')), 'desk')
-    expect(sent.threadId).toBe('chat:C1:400')
+    expect((await api(owner, 'GET', '/admin/health?board=desk')).body.queues.find((queue: { owner: string }) => queue.owner === '@board')?.pending ?? 0).toBe(0)
+    expect(desk.posts.some((post) => post.text.includes('queued by a stale isolate'))).toBe(false)
   })
 })

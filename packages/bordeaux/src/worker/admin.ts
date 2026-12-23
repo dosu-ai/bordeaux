@@ -37,7 +37,8 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
   const dir = directory(env, team)
 
   // The team's boards: anyone the default board lets in lists and makes them, as on Vercel (`ensure`);
-  // deleting one takes manage at * there. A deleted board's Durable Object keeps what it had.
+  // deleting one takes manage at * there. A deleted board's Durable Object keeps its
+  // messages, but not its queued sync.
   if (pathname === '/admin/boards' && request.method === 'GET') return Response.json({ boards: [{ name: null, url: boardUrl(team, null) }, ...(await dir.boards()).map((found) => ({ ...found, url: boardUrl(team, found.name) }))] })
   if (pathname === '/admin/boards' && request.method === 'POST') {
     const { name } = (await request.json().catch(() => ({}))) as { name?: string }
@@ -51,6 +52,8 @@ export async function admin(request: Request, env: BordeauxEnv, team: Team, me: 
     if (!manages(who)) return error(403, 'forbidden', "this token can't delete boards: it needs manage at *")
     const deleted = await dir.deleteBoard(deleting[1]!.toLowerCase())
     forget(team, deleting[1]!)
+    // Should this fail, the board's next run finds it deleted and drops the queue then.
+    if (deleted) await retried(() => env.BOARD.get(env.BOARD.idFromName(boardKey(team.id, deleting[1]!)))).dropOwn().catch((thrown: unknown) => console.error('[bordeaux] delete: the board kept its queue:', (thrown as Error)?.message ?? thrown))
     return Response.json({ deleted })
   }
 

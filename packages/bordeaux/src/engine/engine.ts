@@ -784,6 +784,14 @@ export class BoardEngine {
     })
   }
 
+  /** Drops all of the board's own work, leased or not: an item running now finishes, and its ack finds nothing. */
+  dropOwn(): Promise<void> {
+    return this.exclusive(async () => {
+      const state = this.queueOf(OWN)
+      if (dropWhere(state, () => true) > 0) this.saveQueue(OWN, state)
+    })
+  }
+
   /** How the board's own run of an item went; one that failed is tried again later, up to 10 times (as A2 retries a consumer). */
   ackOwn(id: string, lease: string, error?: string) {
     return this.exclusive(async () => {
