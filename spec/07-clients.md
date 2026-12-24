@@ -213,6 +213,10 @@ The inspector is upstream's React page. bordeaux serves it two ways:
    - The sign-in is kept in two HttpOnly cookies on the board's `/inspect` path: the access
      token, and the refresh token that renews it. Each named board's inspector is at
      `/b/<name>/inspect` and has its own sign-in.
+   - The page is served at every path under `/inspect` that isn't the proxy's or a sign-in's, as
+     upstream does, so a link to a thread (`/inspect/c/<channel>?thread=<id>`) opens it. Someone
+     signed out signs in first and comes back to it: `/inspect/login?to=<path>` takes only a path
+     of the page's own.
    - The proxy sends the person's own token to the board, so nothing is minted internally.
    - The page runs in upstream's local mode (no `inspect-named`), so it treats the proxy's
      caller as "you".

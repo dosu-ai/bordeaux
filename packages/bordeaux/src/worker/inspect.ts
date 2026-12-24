@@ -10,7 +10,7 @@ import { CSP, relative, shell } from '../upstream/inspect/shell.ts'
 import { directory } from './auth.ts'
 import { renewed, tokensFor, REFRESH_TTL_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
-import { startSignIn, type SignedIn } from './signin.ts'
+import { startSignIn, type Flow, type SignedIn } from './signin.ts'
 import type { Team } from './team.ts'
 import { cookie, cookies, devPeople, HEADERS, readUpTo } from './web.ts'
 
@@ -44,11 +44,15 @@ export async function inspect(request: Request, env: BordeauxEnv, board: Inspect
     if (!script?.ok) return text(503, "the inspector's UI isn't installed: bind @vercel/board's dist/inspect as ASSETS")
     return new Response(script.body, { headers: { ...HEADERS, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'private, max-age=31536000, immutable' } })
   }
-  if (at !== '/') return Response.redirect(new URL(`${board.base}/`, url).toString(), 302)
 
-  // The page itself, for someone signed in to this board: otherwise to sign in, and back.
+  // The page itself, at any other path as upstream serves it, since the page reads its own paths
+  // (`/c/<channel>?thread=<id>`): for someone signed in to this board, otherwise to sign in, and back.
   const session = await signedIn(request, env, board)
-  if (!session) return Response.redirect(new URL(`${board.base}/login`, url).toString(), 302)
+  if (!session) {
+    const signIn = new URL(`${board.base}/login`, url)
+    if (at !== '/' || url.search) signIn.searchParams.set('to', `${at}${url.search}`)
+    return Response.redirect(signIn.toString(), 302)
+  }
   return new Response(shell({ token: TOKEN, profile: null, base: board.base }), {
     headers: { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, ...session.headers },
   })
@@ -94,9 +98,16 @@ async function signedIn(request: Request, env: BordeauxEnv, board: InspectedBoar
   return { token: tokens.access, headers: sessionCookies(board.team, board.base, tokens) }
 }
 
+/** Where a sign-in lands: `to`, a path of the board's own page as `login` was given it, or the page's start. */
+function landing(base: string, to: string | null | undefined): string {
+  const at = to?.startsWith('/') ? URL.parse(`${base}${to}`, 'https://board.invalid') : null
+  // `..` may climb out of the page's paths: never follow it.
+  return at?.pathname.startsWith(`${base}/`) ? `${at.pathname}${at.search}` : `${base}/`
+}
+
 async function login(request: Request, env: BordeauxEnv, board: InspectedBoard): Promise<Response> {
   const url = new URL(request.url)
-  const home = new URL(`${board.base}/`, url).toString()
+  const to = url.searchParams.get('to')
   // A local board that can't run GitHub's web flow signs in as a made-up person, as `POST /__dev/token` does.
   if (devPeople(env)) {
     const id = /^\d+$/.test(url.searchParams.get('id') ?? '') ? url.searchParams.get('id')! : '1'
@@ -105,21 +116,21 @@ async function login(request: Request, env: BordeauxEnv, board: InspectedBoard):
     if (guest !== undefined && !(await directory(env, board.team).guest(guest, id))) return text(403, `dev${id} isn't a guest of ${guest}: bdx guests add`)
     const tokens = await tokensFor(env, board.team, { id, login: url.searchParams.get('login') ?? `dev${id}`, owner: false, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS, ...(guest !== undefined ? { guest } : {}) }, board.url)
     const headers = sessionCookies(board.team, board.base, tokens)
-    headers.set('location', home)
+    headers.set('location', new URL(landing(board.base, to), url).toString())
     return new Response(null, { status: 302, headers })
   }
-  const github = await startSignIn(env, board.team, { flow: 'inspect', board: board.name })
+  const github = await startSignIn(env, board.team, { flow: 'inspect', board: board.name, ...(to !== null ? { to } : {}) })
   return github ?? text(501, 'this board has no GitHub App to sign in to its inspector with: set GITHUB_CLIENT_ID and the GITHUB_CLIENT_SECRET secret')
 }
 
-/** The person signed in with GitHub for the inspector of `board` (null: the default board's): its tokens, and its page. */
-export async function inspectSignedIn(env: BordeauxEnv, team: Team, board: string | null, signed: SignedIn): Promise<Response> {
+/** The person signed in with GitHub for the inspector of `board` (null: the default board's): its tokens, and the page they came for. */
+export async function inspectSignedIn(env: BordeauxEnv, team: Team, { board, to }: Extract<Flow, { flow: 'inspect' }>, signed: SignedIn): Promise<Response> {
   if ('error' in signed) return text(signed.status, signed.error, signed.headers)
   const base = board ? `/b/${board}/inspect` : '/inspect'
   const tokens = await tokensFor(env, team, { ...signed.who, checkedAt: Date.now(), expiresAt: Date.now() + REFRESH_TTL_MS }, board ? `${team.url}/b/${board}` : team.url)
   const headers = sessionCookies(team, base, tokens)
   for (const set of signed.headers.getSetCookie()) headers.append('set-cookie', set)
-  headers.set('location', `${base}/`)
+  headers.set('location', landing(base, to))
   return new Response(null, { status: 302, headers })
 }
 
