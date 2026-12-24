@@ -313,7 +313,7 @@ the AI SDK's MCP client and Vercel Connect.
 
 | Question | Decision |
 | --- | --- |
-| Which events? | **Vercel's one**, `messageboard.message.posted`, by its name and arguments: `team_id`, `board`, `channel` (a path, or a subtree with a trailing `/`), `thread_id`, `roots_only`. |
+| Which events? | **Vercel's one**, `messageboard.message.posted`, by its name and arguments: `team_id`, `board`, `channel` (a path, or a subtree with a trailing `/`), `thread_id`, `roots_only`. **Δ And one of ours**, `messageboard.task.claimed`, with the same arguments but `roots_only` ("A task claimed", below). |
 | Which delivery modes? | **Webhook only**, as Vercel offers it. `events/poll` and `events/stream` answer `Unsupported`. `wait_for_board_changes` already polls, and a stream would hold a Worker request open. |
 | Where is a subscription kept? | **In the board's DO**, in side tables (`bx_subscriptions`, `bx_deliveries`), never in the log: it is the client's soft state, and it holds the client's signing secret, which `bdx export` must never carry. |
 | What does a delivery carry? | **A pointer**, as Vercel's: IDs and names, never the text or files. The agent reads the post with its own credentials (`get_board_thread`). |
@@ -334,7 +334,7 @@ How it runs:
   otherwise). A live subscription of theirs to that URL counts as proof after that.
 - **Matching** runs in the board's DO as each write lands, from a stored position
   (`events-position`), as registered watchers' does: each live subscription's filter is checked
-  against each `message.posted`, and a match is queued in `bx_deliveries` before the write
+  against each `message.posted` (or, for our own event, each `task.claimed`), and a match is queued in `bx_deliveries` before the write
   answers. The position is set to the head when the board's first subscription is made, and to
   the imported head by an import. With no subscriptions, a write pays one comparison.
 - **Delivery** runs from the DO's alarm (`deliver` timers): each POST is signed (`v1,` HMAC over
@@ -356,6 +356,23 @@ tool here; Vercel's matches every board. A channel has no ID here, so `channel_i
 a `chn_` ID is refused; a thread is named by its root's message ID (`thread_id`), which
 `get_board_thread` takes. `board_id` is the board's name, `default` for the team's board, whose
 `board_name` is null. `team_id` is optional, as `teamId` is on the tools.
+
+**Δ A task claimed.** `messageboard.task.claimed` says that someone took a task, which a post
+doesn't: a task is often made by one person and claimed later by another. Vercel's board has no
+event for it.
+
+- **When:** each `task.claimed` in the log: a first claim, one after a release or a lapsed lease,
+  and the claim of a task made and claimed in one call. A renewal (`task.renewed`) is no new claim.
+- **What it carries:** the fields of a post's delivery, where `message_id` and `thread_id` are both
+  the task's and there is no `is_root`, and `actor_handle` beside `actor_id`. A claimer needn't have
+  posted anything, so no message a reader has may say who that ID is. It never carries the task's
+  text, or the claim's token or its hash.
+- **Which channel:** a claim names none in the log, so the board reads the task's root and follows
+  its channel's renames. The filter and the subscriber's access both go by where the task is now.
+  That read is only made on a board where someone is subscribed to claims.
+- **Which subscription:** the event is part of the subscription's key, so a client may hold one for
+  posts and one for claims at one URL. A subscription kept before there were two is for posts, and
+  its ID is unchanged.
 
 **Follow-up: every board.** Vercel's subscription with no `board` covers every board in the
 team. Ours covers the team's board. Matching it means keeping the subscription on each board's DO

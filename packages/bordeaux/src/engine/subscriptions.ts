@@ -1,13 +1,19 @@
 // MCP Events' webhook subscriptions on one board (spec 10, "Events"): who asked to hear of new
-// posts here, where to send them, and the deliveries waiting to go. Bookkeeping in `bx_` side
+// posts or claimed tasks here, where to send them, and the deliveries waiting to go. Bookkeeping in `bx_` side
 // tables, never in the log: a subscription is its client's soft state, renewed or left to lapse,
 // and it holds the client's signing secret, which `bdx export` must never carry.
 import type { BoardEvent } from '../upstream/contract/events.ts'
+import { pathNow, type ActorsState, type ChannelsState } from '../upstream/contract/folds.ts'
 import { ref } from '../upstream/server/feed.ts'
 import { randomHex } from '../worker/web.ts'
 
-/** The one event type a board offers: a post, a thread's root or a reply (Vercel's name for it). */
+/** A post, a thread's root or a reply (Vercel's name for it). */
 export const POSTED = 'messageboard.message.posted'
+/** Δ A task claimed, which Vercel's board has no event for. A renewal is no new claim. */
+export const CLAIMED = 'messageboard.task.claimed'
+export type EventName = typeof POSTED | typeof CLAIMED
+/** What the board's log calls each. */
+export const LOGGED = { [POSTED]: 'message.posted', [CLAIMED]: 'task.claimed' } as const
 
 /** MCP Events' error codes (its "Error Handling"). */
 export const CODES = { invalidParams: -32602, notFound: -32023, forbidden: -32024, exhausted: -32025, unsupported: -32026, callback: -32027 } as const
@@ -26,7 +32,7 @@ export type EventsFailure = { code: number; message: string; data?: Record<strin
 /** What the board's DO answers an MCP Events call with: an error crosses RPC as data. */
 export type EventsAnswer = { ok: true; value: unknown } | { ok: false; error: EventsFailure }
 
-/** Which posts a subscription wants: one channel, a subtree, one thread, and roots only, as its arguments say. */
+/** Which posts or claims a subscription wants: one channel, a subtree, one thread, and roots only, as its arguments say. */
 export type Filter = { channel?: string; subtree?: string; thread?: string; rootsOnly?: true }
 
 /** What the MCP server asks a board to keep, its arguments already checked. `id` is derived from its key. */
@@ -36,6 +42,8 @@ export type SubscribeInput = {
   handle: string
   url: string
   secret: string
+  /** Left out by a Worker from before there were two: posts. */
+  event?: EventName
   filter: Filter
   cursor: string | null
   ttlMs?: number | null
@@ -59,7 +67,8 @@ const SENDING_MS = 60_000
 /** How long a replaced secret still signs, beside the new one. */
 const ROTATION_MS = 5 * 60_000
 
-type Stored = { channel?: string; subtree?: string; root?: number; rootsOnly?: true }
+/** `event` is left out for posts, as every subscription's was before there were two. */
+type Stored = { event?: typeof CLAIMED; channel?: string; subtree?: string; root?: number; rootsOnly?: true }
 type Row = {
   id: string
   principal: string
@@ -75,7 +84,11 @@ type Row = {
   failed_since: number | null
 }
 export type Subscription = { id: string; principal: string; handle: string; url: string; secrets: string[] }
-export type Due = { id: string; subscription: Subscription; idx: number; channel: string; body: { eventId: string; timestamp: string; data: Record<string, unknown> } }
+export type Due = { id: string; subscription: Subscription; idx: number; channel: string; body: Pointer }
+/** A delivery as it's queued. One queued before there were two events has no name: it's a post's. */
+type Pointer = { name?: EventName; eventId: string; timestamp: string; data: Record<string, unknown> }
+/** What the board knows that a claim's event doesn't say: where its task is, and its claimer's handle. */
+export type Lookups = { root: (id: number) => BoardEvent | undefined; channels: () => ChannelsState; actors: () => ActorsState }
 
 const subscription = (row: Row, now: number): Subscription => ({
   id: row.id,
@@ -85,8 +98,12 @@ const subscription = (row: Row, now: number): Subscription => ({
   secrets: [row.secret, ...(row.old_secret && Number(row.old_until) > now ? [row.old_secret] : [])],
 })
 
-/** Whether a post is one `filter` wants. */
-function wants(filter: Stored, post: { channel: string; re: number | null; index: number }): boolean {
+/** What a log event is to a subscription: where it is, and the message it's of, a claim's being its task's root. */
+type Subject = { event: EventName; channel: string; re: number | null; index: number; body: () => Pointer }
+
+/** Whether a post or a claim is one `filter` wants. */
+function wants(filter: Stored, post: Subject): boolean {
+  if ((filter.event ?? POSTED) !== post.event) return false
   if (filter.channel !== undefined && post.channel !== filter.channel) return false
   if (filter.subtree !== undefined && post.channel !== filter.subtree && !post.channel.startsWith(`${filter.subtree}/`)) return false
   if (filter.root !== undefined && (post.re ?? post.index) !== filter.root) return false
@@ -95,9 +112,10 @@ function wants(filter: Stored, post: { channel: string; re: number | null; index
 }
 
 /** A post as a delivery points at it: IDs and names, never its text or files (Vercel's payload, its fields as bordeaux has them). */
-function pointer(event: BoardEvent) {
-  const post = event.payload as { channel: string; re: number | null; by: { actor: string } }
+function pointer(event: BoardEvent<'message.posted'>): Pointer {
+  const post = event.payload
   return {
+    name: POSTED,
     eventId: event.id,
     timestamp: new Date(event.createdAt).toISOString(),
     data: {
@@ -115,11 +133,35 @@ function pointer(event: BoardEvent) {
   }
 }
 
+/** A claim as a delivery points at it: its task and who claimed it, never the task's text or the claim's token. */
+function claimPointer(event: BoardEvent<'task.claimed'>, channel: string, actors: ActorsState): Pointer {
+  const { id, by } = event.payload
+  return {
+    name: CLAIMED,
+    eventId: event.id,
+    timestamp: new Date(event.createdAt).toISOString(),
+    data: {
+      change_id: event.id,
+      channel_id: channel,
+      channel_name: channel,
+      thread_id: ref(id),
+      message_id: ref(id),
+      actor_id: by.actor,
+      // Whoever claims needn't have posted, so no message a reader has may say who this is.
+      actor_handle: Object.hasOwn(actors.byId, by.actor) ? actors.byId[by.actor]!.handle : null,
+      created_at: new Date(event.createdAt).getTime(),
+    },
+  }
+}
+
 export class Subscriptions {
   /** How many the board holds: a board with none pays one comparison a write. */
   private held: number
 
-  constructor(private readonly sql: SqlStorage) {
+  constructor(
+    private readonly sql: SqlStorage,
+    private readonly lookups: Lookups,
+  ) {
     sql.exec(`create table if not exists bx_subscriptions (
   id text primary key,
   principal text not null,
@@ -197,7 +239,7 @@ export class Subscriptions {
   /** Keeps a subscription, or renews it: a new secret replaces the old, which still signs a while. */
   keep(input: SubscribeInput, root: number | undefined, refreshBefore: number, now: number) {
     const { thread: _thread, ...rest } = input.filter
-    const filter: Stored = { ...rest, ...(root !== undefined ? { root } : {}) }
+    const filter: Stored = { ...(input.event === CLAIMED ? { event: CLAIMED } : {}), ...rest, ...(root !== undefined ? { root } : {}) }
     this.sql.exec(
       `insert into bx_subscriptions (id, principal, handle, url, filter, secret, refresh_before) values (?, ?, ?, ?, ?, ?, ?)
        on conflict (id) do update set
@@ -231,21 +273,39 @@ export class Subscriptions {
     this.held = this.count()
   }
 
-  /** Queues, for each live subscription `only` names (all when it names none), the posts among `events` it wants. */
+  /** A log event as subscriptions match it: null for one that's no event of theirs. */
+  private subject(event: BoardEvent): Subject | null {
+    if (event.type === 'message.posted') {
+      const post = event as BoardEvent<'message.posted'>
+      return { event: POSTED, channel: post.payload.channel, re: post.payload.re, index: post.index, body: () => pointer(post) }
+    }
+    if (event.type !== 'task.claimed') return null
+    const claim = event as BoardEvent<'task.claimed'>
+    // A claim names no channel: it's where its task is now, by the path its root was posted under.
+    const root = this.lookups.root(claim.payload.id)
+    if (root?.type !== 'message.posted') return null
+    const channel = pathNow(this.lookups.channels(), (root as BoardEvent<'message.posted'>).payload.channel, root.index)
+    return { event: CLAIMED, channel, re: null, index: root.index, body: () => claimPointer(claim, channel, this.lookups.actors()) }
+  }
+
+  /** Queues, for each live subscription `only` names (all when it names none), the posts and claims among `events` it wants. */
   queue(events: readonly BoardEvent[], now: number, only?: string): number {
     const rows = only
       ? this.sql.exec<Row>('select id, filter from bx_subscriptions where id = ?', only).toArray()
       : this.sql.exec<Row>('select id, filter from bx_subscriptions where refresh_before > ?', now).toArray()
     const filters = rows.map((row) => ({ id: row.id, filter: JSON.parse(row.filter) as Stored }))
+    const claims = filters.some(({ filter }) => filter.event === CLAIMED)
     let queued = 0
     for (const event of events) {
-      if (event.type !== 'message.posted') continue
-      const post = event.payload as { channel: string; re: number | null }
+      // A claim costs a read of its root, so only for a board where someone asked.
+      if (event.type === 'task.claimed' && !claims) continue
+      const subject = this.subject(event)
+      if (!subject) continue
       let body: string | undefined
       for (const { id, filter } of filters) {
-        if (!wants(filter, { channel: post.channel, re: post.re, index: event.index })) continue
-        body ??= JSON.stringify(pointer(event))
-        queued += this.sql.exec('insert or ignore into bx_deliveries (id, subscription, idx, channel, body, next_at) values (?, ?, ?, ?, ?, ?)', webhookId(), id, event.index, post.channel, body, now).rowsWritten
+        if (!wants(filter, subject)) continue
+        body ??= JSON.stringify(subject.body())
+        queued += this.sql.exec('insert or ignore into bx_deliveries (id, subscription, idx, channel, body, next_at) values (?, ?, ?, ?, ?, ?)', webhookId(), id, event.index, subject.channel, body, now).rowsWritten
       }
     }
     return queued
@@ -268,7 +328,7 @@ export class Subscriptions {
   }
 
   /**
-   * The cursor a client may keep for subscription `id`: every post at or before it was delivered
+   * The cursor a client may keep for subscription `id`: every event of its at or before it was delivered
    * or given up on. It stops short of what is still waiting, so keeping it never skips one.
    */
   watermark(id: string): string {
