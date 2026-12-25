@@ -6,7 +6,8 @@ import { builtinModules } from 'node:module'
  * every dependency to every one of them. `src/` is still loaded a file at a time, and each test
  * file still has its own isolate and storage.
  *
- * A dependency missing here still works, only slower. Node's built-ins are workerd's to provide.
+ * List each path of `@vercel/board` that `src/` imports: one left out is loaded apart from the
+ * bundle, with its own copy of the code they share. Node's built-ins are workerd's to provide.
  */
 export const prebundle = {
   optimizer: {
