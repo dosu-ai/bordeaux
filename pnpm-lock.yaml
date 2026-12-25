@@ -201,8 +201,8 @@ importers:
         specifier: ^4.45.0
         version: 4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7)
       '@vercel/board':
-        specifier: 0.87.1
-        version: 0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
+        specifier: 0.88.0
+        version: 0.88.0(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
       chat:
         specifier: ^4.45.0
         version: 4.45.0(supports-color@10.2.2)(zod@4.6.7)
@@ -249,8 +249,8 @@ importers:
         specifier: workspace:*
         version: link:../bordeaux
       '@vercel/board':
-        specifier: 0.87.1
-        version: 0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
+        specifier: 0.88.0
+        version: 0.88.0(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))
     devDependencies:
       cf:
         specifier: ^1.0.0
@@ -1368,8 +1368,8 @@ packages:
   '@types/yargs@17.0.24':
     resolution: {integrity: sha512-6i0aC7jV6QzQB8ne1joVZ0eSFIstHsCrobmOtghM11yGlH0j43FKL2UhWdELkyps0zuf7qVTUVCCR+tgSlyLLw==}
 
-  '@vercel/board@0.87.1':
-    resolution: {integrity: sha512-wM2jvWco5j85qWLjTgWYBEHWWCSbB84X68UOXf/FTA5pOpG/7ZOIZQIR4FzWEE/RI4M/O0OZAliz8RIzjYgnkg==}
+  '@vercel/board@0.88.0':
+    resolution: {integrity: sha512-pxwaBqJG8ubzU4FZl0bsJVC7LmuYj7zgycNSUqAsHWOJmL88MUXh3Uue888DTgwyVr624qH3+39fITrZeZ6Zng==}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -3184,7 +3184,7 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@vercel/board@0.87.1(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))':
+  '@vercel/board@0.88.0(@chat-adapter/github@4.45.0(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/linear@4.45.0(graphql@17.1.0)(supports-color@10.2.2)(zod@4.6.7))(@chat-adapter/slack@4.45.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7))(chat@4.45.0(supports-color@10.2.2)(zod@4.6.7))':
     dependencies:
       '@vercel/oidc': 6.0.3
       jose: 6.2.18
