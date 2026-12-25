@@ -436,8 +436,14 @@ export class BoardEngine {
       const events = this.log.history({ gte: position + 1, lte: position + 500 })
       if (events.length === 0) return
       for (const event of events) await this.tables.apply(event)
+      this.applied(events)
       position = events.at(-1)!.index
     }
+  }
+
+  /** Wakes the claims that wait, now that the tables have `events`: a claim reads its tasks there, not in the log. */
+  private applied(events: readonly BoardEvent[]) {
+    if (events.some(mayReady)) this.tasksChanged.notify()
   }
 
   /** Runs `write` after every write before it: a look at the board and the append it decides are one step. */
@@ -466,12 +472,11 @@ export class BoardEngine {
     if (rows.length > 0) this.renames.landed()
     this.renames.saw(this.views.channels.renamed)
     for (const row of rows) if (!(await this.tables.applyNext(row))) await this.catchUp()
-    // Now that the tables have them, and not as the log takes them: a claim reads its tasks there.
-    if (rows.some(mayReady)) this.tasksChanged.notify()
+    this.applied(rows)
     // Registered watchers, and the board's own, match it before the write answers. With none, the
     // position moves with the log: a watcher added later starts from then, not from the board's start.
     // A match that fails is the board's to note, never the write's: the write has landed.
-    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
+    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.matchOrNote()
     else if (rows.length > 0) this.storage.sql.exec("update bx_state set data = ? where key = 'watch-position'", String(rows.at(-1)!.index))
     // MCP Events' subscriptions, likewise: a post each wants is queued before the write answers.
     try {
@@ -751,6 +756,18 @@ export class BoardEngine {
     }
     run.then(done, done)
     return run
+  }
+
+  /** Matches, or notes why it couldn't: whether it did. What it missed is matched the next time, so the pulls that wait are woken to try. */
+  private async matchOrNote(): Promise<boolean> {
+    try {
+      await this.match()
+      return true
+    } catch (error) {
+      this.noteFailure('(matching)', 'all', 1, error)
+      for (const waiting of this.queueChanged.values()) waiting.notify()
+      return false
+    }
   }
 
   /**
@@ -2453,10 +2470,10 @@ export class BoardEngine {
     const deadline = Date.now() + (query.wait ?? 0) * 1000
     let changed = this.queueChanged.get(principal.id)
     if (!changed) this.queueChanged.set(principal.id, (changed = new Waiters()))
-    await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
     // Every append matches before it answers, and what it matched lands in this queue: that wakes this.
-    const found = await lookUntil(deadline, changed, () =>
-      this.exclusive(async () => {
+    const found = await lookUntil(deadline, changed, async () => {
+      const matched = await this.matchOrNote()
+      return this.exclusive(async () => {
         const state = this.queueOf(principal.id)
         const now = Date.now()
         // Each where its message is now: a rename since it matched moved it, and who may have it is asked of that path.
@@ -2464,9 +2481,9 @@ export class BoardEngine {
         const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now, channelsNow })
         for (const event of events) this.settle(principal.id, state, event)
         if (events.length > 0) this.saveQueue(principal.id, state)
-        return matches.length > 0 ? { found: matches } : { due: nextDue(state, now, pulled) }
-      }),
-    )
+        return matches.length > 0 ? { found: matches } : { due: matched ? nextDue(state, now, pulled) : now }
+      })
+    })
     return { matches: found ?? [] }
   }
 

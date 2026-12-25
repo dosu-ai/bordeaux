@@ -64,8 +64,8 @@ type QueueEvent =
 const queueKey = (queue: string, thread: string) => `${queue}\u001f${thread}`
 
 /**
- * When a queue next has something to do: each lane's head, at its retry or when its lease runs
- * out, or now when it's free. Only heads count: what waits behind one waits for it. `queues`
+ * When a queue next has something to do: each lane's head, once its retry is due and its
+ * lease has run out, or now when it's free. Only heads count: what waits behind one waits for it. `queues`
  * picks which queues to ask of.
  */
 export function nextDue(state: QueueState, now: number, queues: (queue: string) => boolean = () => true): number | undefined {
@@ -73,7 +73,8 @@ export function nextDue(state: QueueState, now: number, queues: (queue: string) 
   for (const ids of Object.values(state.queues)) {
     const head = state.pending[ids[0]!]
     if (!head || !queues(head.queue)) continue
-    const at = Math.max(now, head.retryAt ?? head.lease?.until ?? now)
+    // A retry that's leased again keeps the time it was due, so it's the later of the two that counts.
+    const at = Math.max(now, head.retryAt ?? now, head.lease?.until ?? now)
     if (due === undefined || at < due) due = at
   }
   return due

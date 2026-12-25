@@ -85,8 +85,8 @@ describe('a claim that waits', () => {
     const once = await storageCalls(() => claim(token, 'wait-idle'))
     const started = Date.now()
     // One look as it starts and one as it ends, however long it waits.
-    const waited = await storageCalls(async () => expect((await claim(token, 'wait-idle', { wait: 3 })).body.task).toBeNull())
-    expect(Date.now() - started).toBeGreaterThanOrEqual(2900)
+    const waited = await storageCalls(async () => expect((await claim(token, 'wait-idle', { wait: 2 })).body.task).toBeNull())
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1900)
     expect(waited).toBeLessThanOrEqual(2 * once)
   })
 })

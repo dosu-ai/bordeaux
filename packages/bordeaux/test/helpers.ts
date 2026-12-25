@@ -18,7 +18,7 @@ export async function api(token: string, method: string, path: string, body?: un
   return { status: response.status, body: (await response.json()) as any }
 }
 
-/** How many times the default board goes to its storage while `run` runs: each is CPU and rows its owner is billed for. */
+/** How many times the default board goes to its storage while `run` runs: each is CPU and rows its owner is billed for, which is what a test of a cost pins. */
 export async function storageCalls(run: () => Promise<unknown>): Promise<number> {
   const board = env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
   let calls = 0

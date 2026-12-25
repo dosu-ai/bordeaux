@@ -96,11 +96,11 @@ export const NEEDS_WALK_MAX = 500
 const isId = (value: string) => /^[^\s:]+:\S+$/.test(value)
 
 /**
- * Whether an event may make a task ready to claim, or bring a ready one where a claim looks: a
- * task's own, one that changes labels (a claim filters by them), or a channel renamed. A claim or
- * a renewal, which a worker sends all the while it holds a task, makes none ready.
+ * The events that may make a task ready to claim, or bring a ready one where a claim looks: by its
+ * labels, or its channel's name. A task that completes says which ones it made ready (`task.ready`).
  */
-export const mayReady = ({ type }: { type: string }) => (type.startsWith('task.') && type !== 'task.claimed' && type !== 'task.renewed') || type === 'labels.changed' || type === 'channel.renamed'
+const READYING: ReadonlySet<string> = new Set<BoardEvent['type']>(['task.created', 'task.assigned', 'task.needs_changed', 'task.ready', 'task.released', 'task.expired', 'task.unblocked', 'task.reopened', 'labels.changed', 'channel.renamed'])
+export const mayReady = ({ type }: { type: string }) => READYING.has(type)
 
 /**
  * The actor a task is assigned to: one of its owner's (`<owner>+<profile>`), or null for anyone who
