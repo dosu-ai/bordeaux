@@ -125,6 +125,12 @@ The routes that wait are `/events?wait≤300`, `/tasks/claim?wait≤300`,
 - The DO keeps waiter lists keyed by what they wait on: the feed (with the filter's channels),
   ready tasks per channel, and a registrant's queue.
 - An append resolves the matching waiters, and they re-run their read. Nothing polls.
+  **As built:** through 0.18.0, waiting claims and pulls did poll, every 100 ms backing off to
+  1 s as upstream's `local()` does. Now a claim looks again when a task may have become ready,
+  and a pull when its registrant's queue changes. Both also look when a lease or a retry they
+  passed over comes due (`src/engine/waits.ts`). Waiting claims share one list, not one per
+  channel, so any of them may wake and find nothing. However often a wait is woken, it looks no
+  more often than polling did.
 - A held RPC keeps the DO resident and billed **(verify: duration billing)**.
 
 For v1, waiters stay in the DO. It is simple, and boards are team-sized. For **v1.1**, a

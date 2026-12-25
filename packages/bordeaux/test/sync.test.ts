@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SELF } from 'cloudflare:test'
-import { api, BASE, tokenFor } from './helpers.ts'
+import { api, BASE, soon, storageCalls, tokenFor } from './helpers.ts'
 
 const sync = [{ key: 'acme-slack', platform: 'slack' }]
 const author = { id: 'acme-slack:user:U1', handle: 'ana', name: 'Ana', avatar: null, isBot: false }
@@ -14,6 +14,34 @@ describe('watchers matching', () => {
     const { message } = (await api(await tokenFor(81, 'other'), 'POST', '/messages', { channel: 'quiet', text: 'now' })).body
     const { matches } = (await api(token, 'GET', '/watchers/matches?wait=2')).body
     expect(matches.map((m: { event: { message?: { id: string } } }) => m.event.message?.id)).toEqual([message.id])
+  })
+
+  it('wakes a pull that waits for a match, and leaves the board alone till then', async () => {
+    const token = await tokenFor(85, 'xan')
+    const pull = (wait: number) => api(token, 'GET', `/watchers/matches?wait=${wait}`)
+    await api(token, 'POST', '/watchers', { watch: { all: { tail: 'pulled' } } })
+    await pull(0)
+    const once = await storageCalls(() => pull(0))
+    expect(await storageCalls(async () => expect((await pull(2)).body.matches).toEqual([]))).toBeLessThanOrEqual(2 * once)
+
+    const waiting = pull(10)
+    await soon()
+    const { message } = (await api(await tokenFor(86, 'yan'), 'POST', '/messages', { channel: 'pulled', text: 'now' })).body
+    expect((await waiting).body.matches).toMatchObject([{ attempt: 0, event: { message: { id: message.id } } }])
+  })
+
+  it('wakes a pull when a match that failed is due again, and not while that try is out', async () => {
+    const token = await tokenFor(87, 'zed')
+    const pull = (wait: number) => api(token, 'GET', `/watchers/matches?wait=${wait}`)
+    await api(token, 'POST', '/watchers', { watch: { all: { tail: 'retried' } } })
+    await api(await tokenFor(88, 'abe'), 'POST', '/messages', { channel: 'retried', text: 'now' })
+    const [first] = (await pull(0)).body.matches
+    await api(token, 'POST', `/watchers/matches/${first.id}/ack`, { lease: first.lease, error: 'try later' })
+    // Nothing is written when its second is up.
+    expect((await pull(4)).body.matches).toMatchObject([{ id: first.id, attempt: 1 }])
+
+    const once = await storageCalls(() => pull(0))
+    expect(await storageCalls(async () => expect((await pull(1)).body.matches).toEqual([]))).toBeLessThanOrEqual(2 * once)
   })
 })
 

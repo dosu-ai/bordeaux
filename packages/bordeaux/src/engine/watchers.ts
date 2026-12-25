@@ -64,15 +64,17 @@ type QueueEvent =
 const queueKey = (queue: string, thread: string) => `${queue}\u001f${thread}`
 
 /**
- * When a queue next has something to do: each lane's head, at its retry or when its lease runs
- * out, or now when it's free. Only heads count: what waits behind one waits for it.
+ * When a queue next has something to do: each lane's head, once its retry is due and its
+ * lease has run out, or now when it's free. Only heads count: what waits behind one waits for it. `queues`
+ * picks which queues to ask of.
  */
-export function nextDue(state: QueueState, now: number): number | undefined {
+export function nextDue(state: QueueState, now: number, queues: (queue: string) => boolean = () => true): number | undefined {
   let due: number | undefined
   for (const ids of Object.values(state.queues)) {
     const head = state.pending[ids[0]!]
-    if (!head) continue
-    const at = Math.max(now, head.retryAt ?? head.lease?.until ?? now)
+    if (!head || !queues(head.queue)) continue
+    // A retry that's leased again keeps the time it was due, so it's the later of the two that counts.
+    const at = Math.max(now, head.retryAt ?? now, head.lease?.until ?? now)
     if (due === undefined || at < due) due = at
   }
   return due
@@ -187,11 +189,14 @@ function placed(event: unknown, now: ReadonlyMap<number, string>): unknown {
   }
 }
 
+/** Whether a pull hands out what `queue` holds: a sync's inboxes are pulled on their own (`pullInbox`). */
+export const pulled = (queue: string) => !queue.startsWith('@inbox:')
+
 /** The messages the queue heads a pull may hand out are about: what it asks where each is now, before it pulls. */
 export function headMessages(state: QueueState, now: number): number[] {
   return Object.values(state.queues).flatMap((ids) => {
     const head = state.pending[ids[0]!]!
-    return head.queue.startsWith('@inbox:') || !free(head, now) ? [] : (messageOf(head.event) ?? [])
+    return !pulled(head.queue) || !free(head, now) ? [] : (messageOf(head.event) ?? [])
   })
 }
 
@@ -204,7 +209,7 @@ export function pull(state: QueueState, options: { access: Access; limit: number
   const now = options.channelsNow ?? new Map<number, string>()
   const { events, leased } = lease(state, {
     ...options,
-    queues: (queue) => !queue.startsWith('@inbox:'),
+    queues: pulled,
     shown: (head) => {
       const event = placed(head.event, now)
       return readable(options.access, event, head.queue) ? { event } : null

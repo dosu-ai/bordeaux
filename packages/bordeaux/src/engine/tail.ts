@@ -21,9 +21,10 @@ import { DESTROYED } from '../worker/directory.ts'
 import { toWireError, type Envelope } from './do.ts'
 import { cursorAt } from './engine.ts'
 import { noteMove } from './views.ts'
-import { feedPage, Waiters, type FeedSource } from './feed-page.ts'
+import { feedPage, type FeedSource } from './feed-page.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import { Reloader, retried, type CallerVersion } from './reload.ts'
+import { Waiters } from './waits.ts'
 
 /** How long the TailDO's one long-poll on the board waits for an append. */
 const FOLLOW_MS = 20_000

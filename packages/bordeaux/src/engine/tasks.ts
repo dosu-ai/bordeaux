@@ -14,6 +14,7 @@ import { authorize, type Access, type Permission } from '../upstream/server/acce
 import { badRequest, batchTooLarge, forbidden, HttpError, notFound } from '../upstream/server/errors.ts'
 import { indexOf, ref, toMessageFilter, view, whoIs } from '../upstream/server/feed.ts'
 import type { MessageFilter, ThreadSummary } from '../upstream/store/types.ts'
+import { lookUntil, type Look, type Waiters } from './waits.ts'
 import { appendFrom, authorizeMessage, movedOn, ownedBy, seenFor, untilApplied, type Along, type AlongEach, type Events, type Identity, type WriteContext } from './writes.ts'
 
 /** A claim's lease as upstream's routes default it (src/api/routes.ts `LEASE_DEFAULT_S`). */
@@ -94,17 +95,30 @@ export const NEEDS_WALK_MAX = 500
 /** Whether `value` is shaped like an ID, `<where it's from>:<who>`, as every principal's and actor's is. What it names is a credential's to say, never a client's. */
 const isId = (value: string) => /^[^\s:]+:\S+$/.test(value)
 
-/** Waits `ms`, or until `signal` aborts, whichever is first. */
-const paused = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
+/**
+ * Whether each task event may make a task ready to claim. One that completes a task doesn't: it says
+ * which it made ready (`task.ready`). Every event is here, so one upstream adds fails to compile until
+ * it is too.
+ */
+const READIES: Record<Extract<BoardEvent['type'], `task.${string}`>, boolean> = {
+  'task.created': true,
+  'task.assigned': true,
+  'task.needs_changed': true,
+  'task.ready': true,
+  'task.claimed': false,
+  'task.renewed': false,
+  'task.released': true,
+  'task.expired': true,
+  'task.completed': false,
+  'task.failed': false,
+  'task.blocked': false,
+  'task.unblocked': true,
+  'task.canceled': false,
+  'task.reopened': true,
+}
+
+/** Whether an event may give a claim that waits a task: by its state, its labels, or its channel's name. */
+export const mayReady = ({ type }: { type: string }) => type === 'labels.changed' || type === 'channel.renamed' || (Object.hasOwn(READIES, type) && READIES[type as keyof typeof READIES])
 
 /**
  * The actor a task is assigned to: one of its owner's (`<owner>+<profile>`), or null for anyone who
@@ -129,6 +143,8 @@ function ownActor(owner: string, actor: string | null | undefined): string | nul
 export function createTasks(options: {
   /** Arms the DO's timer for a claim's lease: `due` runs when it fires. */
   arm: (name: string, at: number, payload: { id: number; epoch: number; at: number }) => void
+  /** Notified once the tables have an event that may make a task ready to claim (`mayReady`). */
+  changed: Waiters
 }) {
   let bound: WriteContext | null = null
   const writes = (): WriteContext => {
@@ -430,8 +446,8 @@ export function createTasks(options: {
     throw badRequest(`from: ${value} is a handle, which several can share: name the owner by ID`, 'invalid_from')
   }
 
-  /** A claim of the oldest ready task there that the caller takes, or null when there's none now. */
-  async function claimNext(identity: Identity, input: Protocol['claimReadyTask']['input'], signal: AbortSignal): Promise<{ root: Message; claim: TaskClaim } | null> {
+  /** A claim of the oldest ready task there that the caller takes, or, when there's none now, when the next claim it passed over runs out. */
+  async function claimNext(identity: Identity, input: Protocol['claimReadyTask']['input'], signal: AbortSignal): Promise<Look<{ root: Message; claim: TaskClaim }>> {
     const ctx = writes()
     const { principal, actor } = identity
     const subtree = input.channel.endsWith('/')
@@ -441,15 +457,16 @@ export function createTasks(options: {
     else if (!principal.access.anywhere('label')) throw forbidden("this token can't label anywhere, so it can't claim a task")
     const base: MessageFilter = { channel, labels: Object.entries(input.label ?? {}).map(([key, value]) => ({ key, values: [value] })) }
     const { filter } = await within(base, principal.access, 'label')
-    if (filter.channels?.length === 0) return null
+    if (filter.channels?.length === 0) return { due: undefined }
     // Whose tasks it takes: its own, and those of the owners it names.
     const owners = new Set([principal.id])
     for (const value of input.from ?? []) owners.add(ownerFrom(value))
     const seen = seenFor(identity, (await ctx.session.state(actorsReducer)).state)
     const token = input.token ?? newToken()
-    const read: { taken: { root: Root; claim: TaskClaim } | null } = { taken: null }
+    const read: { taken: { root: Root; claim: TaskClaim } | null; due: number | undefined } = { taken: null, due: undefined }
     const rows = await appendFrom(ctx, async () => {
       read.taken = null
+      read.due = undefined
       const position = await ctx.reads.tables.position()
       const now = Date.now()
       // One assigned to the caller first, then the oldest unassigned one of an owner it takes tasks from.
@@ -457,7 +474,10 @@ export function createTasks(options: {
       let mine: Root | null = null
       for await (const root of rootsAt(filter, ['ready', 'claimed'], position)) {
         const { task } = root
-        if (stateNow(task, now) !== 'ready') continue
+        if (stateNow(task, now) !== 'ready') {
+          if (task.claim) read.due = Math.min(read.due ?? Number.POSITIVE_INFINITY, Date.parse(task.claim.until))
+          continue
+        }
         // Its own first: what's for a profile under it is that profile's to take, and the caller's only by its ID.
         if (task.for === identity.actor.id && task.owner === identity.principal.id) {
           mine = root
@@ -474,11 +494,11 @@ export function createTasks(options: {
       read.taken = { root, claim }
       return { position, events: seen ? [seen, ...events] : events }
     })
-    if (read.taken === null) return null
+    if (read.taken === null) return { due: read.due }
     const { root, claim } = read.taken
     await untilApplied(ctx, rows)
     await arm(root.id, claim.epoch, claim.until)
-    return { root: after(root, rows), claim }
+    return { found: { root: after(root, rows), claim } }
   }
 
   return {
@@ -676,29 +696,30 @@ export function createTasks(options: {
       return { task: await shown(identity, root), claim }
     },
 
-    /** Claims the oldest ready task there, waiting up to `wait` seconds for one. */
+    /**
+     * Claims the oldest ready task there, waiting up to `wait` seconds for one. Δ Upstream's looks
+     * again every 100 ms, backing off to 1 s. Each look reads every open task there under the
+     * board's write lock, so this one looks again only once a task may be ready.
+     */
     async claimReady(identity: Identity, input: Protocol['claimReadyTask']['input'], signal: AbortSignal): Promise<Protocol['claimReadyTask']['output']> {
       const deadline = Date.now() + (input.wait ?? 0) * 1000
-      for (let pause = 100; ; pause = Math.min(pause * 2, 1000)) {
-        // Looked at again before every try: the caller may have gone while this waited.
-        if (signal.aborted) return { task: null }
-        const next = await claimNext(identity, input, signal)
-        if (next) return { task: await shown(identity, next.root), claim: next.claim }
-        if (Date.now() >= deadline) return { task: null }
-        await paused(Math.min(pause, Math.max(0, deadline - Date.now())), signal)
-      }
+      const next = await lookUntil(deadline, options.changed, () => claimNext(identity, input, signal))
+      return next ? { task: await shown(identity, next.root), claim: next.claim } : { task: null }
     },
 
     /** Extends a claim's lease from now. */
     async renew(identity: Identity, id: number, proof: Proof, lease: number | undefined): Promise<Protocol['renewTask']['output']> {
       await taskOf(identity.principal.access, id)
-      const made = { until: '' }
+      const made = { until: '', sooner: false }
       const root = await changeTask(identity, id, (found) => {
         fenced(found, proof)
         made.until = new Date(Date.now() + leaseOf(lease)).toISOString()
+        made.sooner = found.task.claim !== null && made.until < found.task.claim.until
         return [{ type: 'task.renewed', payload: { id, thread: found.thread, epoch: proof.epoch, until: made.until, by: identity.author } }]
       })
       await arm(id, proof.epoch, made.until)
+      // A claim that waits sleeps until the lease it saw runs out: it looks again for one that now ends before that.
+      if (made.sooner) options.changed.notify()
       return { task: await shown(identity, root), until: made.until }
     },
 

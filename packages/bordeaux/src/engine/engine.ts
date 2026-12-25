@@ -55,7 +55,7 @@ const blindSchedule = (schedule: ScheduleView, access: Access, ownActor: string)
 import { createViewTables, Views } from './views.ts'
 import { CODES, EventsError, REPLAY_MAX, SUBSCRIPTIONS_MAX, Subscriptions, type SubscribeInput } from './subscriptions.ts'
 import { seenFor, type Along, type AlongEach, type WriteContext } from './writes.ts'
-import { createTasks, LEASE_MIN_S, taskLimits } from './tasks.ts'
+import { createTasks, LEASE_MIN_S, mayReady, taskLimits } from './tasks.ts'
 import type { BoardBinding } from '@vercel/board'
 import { FULL_ACCESS } from '../upstream/server/access.ts'
 import { viaOf } from '../upstream/server/actors.ts'
@@ -69,11 +69,12 @@ import { typingCursor, typingIn, typingState } from '../upstream/server/typing.t
 import type { SyncEntrySpec } from '../upstream/server/watchers-hash.ts'
 import { pullInbox } from './watchers.ts'
 import { ADMIN_SESSION, about, adminEvents, CONTENT_EVENTS, scrubbed, type Redacted, type Redaction } from './redact.ts'
-import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, headMessages, leaseAll, matchesFor, nextDue, OWN, pull, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
+import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, headMessages, leaseAll, matchesFor, nextDue, OWN, pull, pulled, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
 import { compileWatcher } from '../upstream/server/watch-spec.ts'
 import { RemoteWatcherId } from '../upstream/contract/schemas.ts'
 import { TASK_BATCH_MAX } from '../upstream/contract/schemas.ts'
 import { feedPage, type FeedSource } from './feed-page.ts'
+import { lookUntil, Waiters } from './waits.ts'
 
 type Caller = Identity & { request: boolean; schedule?: { id: number; n: number }; via?: string }
 
@@ -299,6 +300,11 @@ export class BoardEngine {
     this.hurried.abort()
   }
 
+  /** What a claim that waits sleeps on: a task may be ready. */
+  private readonly tasksChanged = new Waiters()
+  /** What each registrant's pull that waits sleeps on: its queue changed. */
+  private readonly queueChanged = new Map<string, Waiters>()
+
   /** Whether matching is running now: one run at a time, from the stored position. */
   private matching: Promise<void> | null = null
   /** Resolves once the tables have every event the log has. */
@@ -353,7 +359,7 @@ export class BoardEngine {
       exclusive: (write) => this.exclusive(write),
       append: (events) => this.append(events),
     }
-    this.tasks = createTasks({ arm: (name, at, payload) => this.arm(name, at, { kind: 'lease.due', payload }) })
+    this.tasks = createTasks({ arm: (name, at, payload) => this.arm(name, at, { kind: 'lease.due', payload }), changed: this.tasksChanged })
     this.tasks.bind({ writes })
     this.inboxes = createInbox({ store: readerStore(storage, this.log) })
     // What any of a caller's tokens may read, and what one may now, are board()'s policy to say.
@@ -430,8 +436,14 @@ export class BoardEngine {
       const events = this.log.history({ gte: position + 1, lte: position + 500 })
       if (events.length === 0) return
       for (const event of events) await this.tables.apply(event)
+      this.applied(events)
       position = events.at(-1)!.index
     }
+  }
+
+  /** Wakes the claims that wait, now that the tables have `events`: a claim reads its tasks there, not in the log. */
+  private applied(events: readonly BoardEvent[]) {
+    if (events.some(mayReady)) this.tasksChanged.notify()
   }
 
   /** Runs `write` after every write before it: a look at the board and the append it decides are one step. */
@@ -460,10 +472,11 @@ export class BoardEngine {
     if (rows.length > 0) this.renames.landed()
     this.renames.saw(this.views.channels.renamed)
     for (const row of rows) if (!(await this.tables.applyNext(row))) await this.catchUp()
+    this.applied(rows)
     // Registered watchers, and the board's own, match it before the write answers. With none, the
     // position moves with the log: a watcher added later starts from then, not from the board's start.
     // A match that fails is the board's to note, never the write's: the write has landed.
-    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
+    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.matchOrNote()
     else if (rows.length > 0) this.storage.sql.exec("update bx_state set data = ? where key = 'watch-position'", String(rows.at(-1)!.index))
     // MCP Events' subscriptions, likewise: a post each wants is queued before the write answers.
     try {
@@ -555,6 +568,7 @@ export class BoardEngine {
 
   private saveQueue(owner: string, state: QueueState) {
     this.storage.sql.exec('insert into bx_queues (owner, data) values (?, ?) on conflict (owner) do update set data = excluded.data', owner, JSON.stringify(state))
+    this.queueChanged.get(owner)?.notify()
   }
 
   /** Folds a queue event, first keeping an item the queue gives up on as a dead letter. */
@@ -742,6 +756,16 @@ export class BoardEngine {
     }
     run.then(done, done)
     return run
+  }
+
+  /** Matches, or notes why it couldn't. What it missed is matched the next time, so the pulls that wait are woken to try. */
+  private async matchOrNote(): Promise<void> {
+    try {
+      await this.match()
+    } catch (error) {
+      this.noteFailure('(matching)', 'all', 1, error)
+      for (const waiting of this.queueChanged.values()) waiting.notify()
+    }
   }
 
   /**
@@ -2442,9 +2466,12 @@ export class BoardEngine {
     this.ownWatchers(caller)
     if (!this.registry.byOwner[principal.id]) throw notFound('this token has no watchers registered here', 'no_registration')
     const deadline = Date.now() + (query.wait ?? 0) * 1000
-    for (let pause = 100; ; pause = Math.min(pause * 2, 1000)) {
-      await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
-      const found = await this.exclusive(async () => {
+    let changed = this.queueChanged.get(principal.id)
+    if (!changed) this.queueChanged.set(principal.id, (changed = new Waiters()))
+    // Every append matches before it answers, and what it matched lands in this queue: that wakes this.
+    const found = await lookUntil(deadline, changed, async () => {
+      await this.matchOrNote()
+      return this.exclusive(async () => {
         const state = this.queueOf(principal.id)
         const now = Date.now()
         // Each where its message is now: a rename since it matched moved it, and who may have it is asked of that path.
@@ -2452,11 +2479,10 @@ export class BoardEngine {
         const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now, channelsNow })
         for (const event of events) this.settle(principal.id, state, event)
         if (events.length > 0) this.saveQueue(principal.id, state)
-        return matches
+        return matches.length > 0 ? { found: matches } : { due: nextDue(state, now, pulled) }
       })
-      if (found.length > 0 || Date.now() >= deadline) return { matches: found }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(pause, Math.max(0, deadline - Date.now()))))
-    }
+    })
+    return { matches: found ?? [] }
   }
 
   async ack(caller: Caller, { id, ...body }: In<'ack'>): Promise<Out<'ack'>> {
