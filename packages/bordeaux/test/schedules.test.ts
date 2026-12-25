@@ -1,4 +1,4 @@
-import { env, runDurableObjectAlarm } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { directory, personId } from '../src/worker/auth.ts'
 import { boardKey } from '../src/worker/backend.ts'
@@ -56,6 +56,13 @@ describe("a repeating schedule's interval", () => {
   }
   const make = async (token: string, input: Record<string, unknown>) => (await api(token, 'POST', '/schedules', { text: 'check in', ...input })).body.schedule as { id: string; next: string }
   const update = (token: string, id: string, body: unknown, headers?: Record<string, string>) => api(token, 'POST', `/schedules/${id}/update`, body, headers)
+  /** Updates it once, while the next send is on its way. */
+  const updateInFlight = (token: string, id: string, every: string) => {
+    inFlight.run = async () => {
+      delete inFlight.run
+      expect((await update(token, id, { every })).status).toBe(200)
+    }
+  }
   const posted = async (token: string, channel: string) => (await api(token, 'GET', `/messages?channel=${channel}`)).body.messages.length
   const refusal = ({ status, body }: { status: number; body: { error?: { code: string; message: string } } }) => [status, body.error?.code, body.error?.message]
 
@@ -89,10 +96,7 @@ describe("a repeating schedule's interval", () => {
   it('keeps a change made while a send is on its way', async () => {
     const token = await tokenFor(53, 'vic')
     const { id } = await make(token, { channel: 'in-flight', every: '20m' })
-    inFlight.run = async () => {
-      delete inFlight.run
-      expect((await update(token, id, { every: '10m' })).status).toBe(200)
-    }
+    updateInFlight(token, id, '10m')
     // The send runs 3 minutes late: the next is 10 minutes after the change, not after when this one was due.
     await goTo(23 * MINUTE)
     expect((await api(token, 'GET', '/schedules?channel=in-flight')).body.schedules).toMatchObject([{ id, every: 10 * MINUTE, next: at(33 * MINUTE), sent: 1 }])
@@ -103,12 +107,31 @@ describe("a repeating schedule's interval", () => {
 
     // The last send of `times` still ends it.
     const last = await make(token, { channel: 'last-send', every: '20m', times: 1 })
-    inFlight.run = async () => {
-      delete inFlight.run
-      expect((await update(token, last.id, { every: '10m' })).status).toBe(200)
-    }
+    updateInFlight(token, last.id, '10m')
     await goTo(53 * MINUTE)
     expect((await api(token, 'GET', '/schedules?channel=last-send&all=true')).body.schedules).toMatchObject([{ id: last.id, next: null, sent: 1, state: 'done' }])
+  })
+
+  it('keeps a change made while a send reads its thread', async () => {
+    const token = await tokenFor(56, 'yas')
+    const root = (await api(token, 'POST', '/messages', { channel: 'reading', text: 'the thread' })).body.message
+    const { id } = await make(token, { re: root.id, every: '20m' })
+    let ran = 0
+    // The alarm's first read of the thread waits for the change.
+    await runInDurableObject(board(), (instance) => {
+      const { tables } = (instance as unknown as { engine: { tables: { message: (id: number) => Promise<unknown> } } }).engine
+      const read = tables.message
+      tables.message = async (asked) => {
+        tables.message = read
+        ran++
+        expect((await update(token, id, { every: '10m' })).status).toBe(200)
+        return read(asked)
+      }
+    })
+    await goTo(23 * MINUTE)
+    expect(ran).toBe(1)
+    expect((await api(token, 'GET', `/schedules?re=${root.id}`)).body.schedules).toMatchObject([{ id, every: 10 * MINUTE, next: at(33 * MINUTE), sent: 1 }])
+    await api(token, 'POST', `/schedules/${id}/cancel`)
   })
 
   it("is refused as upstream refuses it, and a refused change moves nothing", async () => {
