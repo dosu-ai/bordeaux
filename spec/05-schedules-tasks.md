@@ -54,6 +54,18 @@ There is no cron syntax.
    plus `read` for a reply and `label` when there are labels. If the check refuses, the
    schedule is canceled with reason `revoked`. If the reply's root was deleted, it is canceled
    with reason `thread_deleted`.
+
+   **Δ** A schedule outlives the token that made it. Upstream refuses a host's person past their
+   token's expiry, which would end a daily repeat made with a 12-hour `bdx` sign-in before its
+   first send. So bordeaux leaves the expiry out and, once it has passed, asks whether the creator
+   is still on the team (`worker/scheduled.ts`):
+   - A member is looked up by GitHub user ID with the board's GitHub App, and a yes is kept for up
+     to 12 hours, as a sign-in's renewal keeps it. Someone who left the org gets `revoked`.
+   - A guest is checked against their invitation, as before ([11](11-guests.md)).
+   - When GitHub doesn't answer, the send waits 5 minutes and asks again, for as long as it takes.
+     It doesn't use up the send's 10 tries.
+   - A board with no GitHub App, or no org, can't ask. There the token's expiry still ends the
+     schedule.
 4. **Sending** posts **through `board()` as the creator**, so middleware and mention
    resolution run. The post's ID is `derive('board-schedule', id, n)`, so a crash before the
    send is recorded never posts twice. If the middleware drops the send, the schedule is

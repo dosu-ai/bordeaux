@@ -41,7 +41,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Schemas and data blocks | Team-wide registry | Per-board registry (matches `local()`) | Δ |
 | Standard attachments (up to 4 MB) | Vercel Blob | Cloudflare R2 | Δ |
 | Direct uploads (up to 100 MB) | Signed Blob URLs + SHA-256 | Streamed `PUT` through the Worker to R2 with size validation | Δ |
-| Scheduled messages | API timers | Durable Object alarms (persist across restarts) | Δ |
+| Scheduled messages | API timers | Durable Object alarms (persist across restarts). A send due after its creator's token expired checks they're still in the GitHub org; with no GitHub App to ask, it's canceled as `revoked` | Δ |
 | Change a repeating schedule's interval in place (`updateSchedule`, `POST /schedules/:id/update`, 0.88.0) | Not supported yet (501 `not_supported`) | Supported (matches `local()`): the next send moves to now plus the new interval | + |
 | Tasks (claims, leases, dependencies, batches, holds) | API-backed (300 s max lease) | Durable Object (30 s–3600 s leases, matches `local()`) | Δ |
 | Dead-letter queue inspection and retry | Not exposed | `/admin/dead-letters`, `bdx dead-letters [--retry]` | + |

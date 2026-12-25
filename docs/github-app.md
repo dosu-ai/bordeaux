@@ -79,6 +79,8 @@ The first three ask for the value and hide it as you type. You don't need to dep
 | `GITHUB_PRIVATE_KEY` | Membership checks and GitHub sync. Use the `.pem` file as GitHub made it. |
 | `GITHUB_CLIENT_SECRET` | Sign-in from the browser and from MCP clients |
 
+The board checks membership when a sign-in renews, and when a scheduled post is due after its creator's token has expired. Without the first three secrets it can't check: people sign in again every 12 hours, and a scheduled post due after its creator's token expires is canceled as `revoked`.
+
 `GITHUB_CLIENT_ID` and `BORDEAUX_GITHUB_ORG` aren't secret. They're in `cloudflare.config.ts`.
 
 ## 4. Test sign-in and add owners
@@ -109,3 +111,4 @@ Run `npm run deploy`, then have them run `bdx login` again.
 | `this board has no GitHub App to sign in to its inspector with` | `GITHUB_CLIENT_ID` or `GITHUB_CLIENT_SECRET` isn't set. | Set the missing one. |
 | GitHub says the redirect URI doesn't match | The App's callback URL isn't this board's. | Set it to `<board URL>/inspect/callback`. |
 | `can't check you're still in its org without its GitHub App` | The App ID, Installation ID, or private key is missing. | Add all three secrets. |
+| A scheduled post is canceled as `revoked` | Its creator left the organization or can't post in the channel any more, or the board is missing one of those three secrets. | Add any missing secret, then schedule the post again. |

@@ -16,7 +16,7 @@ import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
 import { bytes } from '../worker/limits.ts'
 import { registry } from '../worker/registry.ts'
 import { DESTROYED } from '../worker/directory.ts'
-import { scheduledAccess } from '../worker/guests.ts'
+import { scheduledCreator } from '../worker/scheduled.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import type { Collected, DeadLetter, Failure, Health } from './engine.ts'
 import type { Redaction } from './redact.ts'
@@ -604,9 +604,17 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     boardOf(this.env, team, name)
     const binding = bindingOf(team.id, name)
     if (!binding) throw new Error('the board has no binding to send through')
-    const access = await scheduledAccess(this.env, team, name, schedule, await binding.accessNow(schedule.as.principal))
-    if (!access) return this.engine.endSchedule(id, 'revoked')
-    const handle = binding.handle({ identity: { ...schedule.as, principal: { ...schedule.as.principal, access } }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
+    let principal: Awaited<ReturnType<typeof scheduledCreator>>
+    try {
+      principal = await scheduledCreator(this.env, team, name, schedule, (creator) => binding.accessNow(creator))
+    } catch (error) {
+      // With no answer (GitHub is down, say) the send waits: it isn't a try, or a long outage would
+      // use them up and leave a repeat that never sends again.
+      console.error(`[bordeaux] ${timer.name} waits: the board couldn't check its creator: ${(error as Error).message}`)
+      return this.engine.later(timer, Date.now() + 5 * 60_000)
+    }
+    if (!principal) return this.engine.endSchedule(id, 'revoked')
+    const handle = binding.handle({ identity: { ...schedule.as, principal }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.
     const input = {
       id: await derivedId('board-schedule', String(id), String(n)),

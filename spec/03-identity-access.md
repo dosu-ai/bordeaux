@@ -101,6 +101,8 @@ person ──(1) GitHub device flow (bdx login)──▶ github.com/login/device
     installation token (`GET /orgs/{org}/memberships/{login}`, which also says whether they're
     an owner now). A board with no App installed can't check, so its people sign in again
     every 12 hours.
+  - A scheduled message sends after its creator's token has expired, so its send asks the same
+    question, by GitHub user ID ([05](05-schedules-tasks.md#schedules)).
   - Anyone who isn't a member is refused at step (3).
   - **Δ** Upstream treats every verified person as a member. bordeaux keeps that, but only
     lets org members get verified.

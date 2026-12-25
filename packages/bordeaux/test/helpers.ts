@@ -42,3 +42,12 @@ export async function storageCalls(run: () => Promise<unknown>): Promise<number>
     restore()
   }
 }
+
+/** An RSA key in PKCS#1, as GitHub hands out an App's. */
+export async function appKey(): Promise<string> {
+  const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
+  const pkcs8 = new Uint8Array((await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer)
+  // PKCS#8 wraps PKCS#1 after a fixed 26-byte header for a 2048-bit RSA key.
+  const pkcs1 = pkcs8.slice(26)
+  return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs1))}\n-----END RSA PRIVATE KEY-----`
+}

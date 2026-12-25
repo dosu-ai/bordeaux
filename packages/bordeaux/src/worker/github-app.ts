@@ -123,3 +123,18 @@ export async function membershipOf(env: BordeauxEnv, team: Team, org: string, lo
   const found = (await response.json()) as { state?: string; role?: string }
   return found.state === 'active' ? { role: found.role ?? 'member' } : null
 }
+
+/**
+ * Whether the person with GitHub user ID `id` is in `org` now, as the App sees it: `membershipOf`
+ * for whatever their login is today, since a login can change, and can be someone else's later.
+ */
+export async function membershipOfId(env: BordeauxEnv, team: Team, org: string, id: string, send: Fetch = fetch): ReturnType<typeof membershipOf> {
+  const app = appOf(env, team)
+  if (!app) return 'unknown'
+  const response = await send(`https://api.github.com/user/${encodeURIComponent(id)}`, {
+    headers: { authorization: `Bearer ${await installationToken(app, send)}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' },
+  })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`GitHub didn't say who user ${id} is: ${response.status}`)
+  return membershipOf(env, team, org, ((await response.json()) as { login: string }).login, send)
+}
