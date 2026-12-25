@@ -7,6 +7,7 @@ import { api, BASE, tokenFor } from './helpers.ts'
 
 const MCP = `${BASE}/mcp`
 const EVENT = 'messageboard.message.posted'
+const CLAIMED = 'messageboard.task.claimed'
 
 /** An MCP client's request: one JSON-RPC message. */
 async function rpc(token: string, method: string, params: Record<string, unknown> = {}) {
@@ -63,14 +64,18 @@ const subscribeParams = (path: string, secret: string, args: Record<string, unkn
 const events = (log: Received[]) => log.map((one) => JSON.parse(one.body)).filter((body) => body.type === undefined)
 
 describe('MCP Events (spec 10, "Events")', () => {
-  it('declares the extension and lists Vercel’s board event, by webhook', async () => {
+  it('declares the extension and lists Vercel’s board event and ours, by webhook', async () => {
     const token = await mcpToken(1101, 'ev-list')
     const init = await rpc(token, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
     expect(init.result.capabilities.extensions).toEqual({ 'io.modelcontextprotocol/events': {} })
     const { result } = await rpc(token, 'events/list')
     expect(result.resultType).toBe('complete')
-    expect(result.events.map((event: { name: string; delivery: string[] }) => [event.name, event.delivery])).toEqual([[EVENT, ['webhook']]])
+    expect(result.events.map((event: { name: string; delivery: string[] }) => [event.name, event.delivery])).toEqual([
+      [EVENT, ['webhook']],
+      [CLAIMED, ['webhook']],
+    ])
     expect(Object.keys(result.events[0].inputSchema.properties).sort()).toEqual(['board', 'channel', 'roots_only', 'team_id', 'thread_id'])
+    expect(Object.keys(result.events[1].inputSchema.properties).sort()).toEqual(['board', 'channel', 'team_id', 'thread_id'])
     expect((await rpc(token, 'events/poll', { name: EVENT, arguments: {}, cursor: null })).error).toMatchObject({ code: -32026, data: { feature: 'deliveryMode', value: 'poll' } })
   })
 
@@ -247,5 +252,96 @@ describe('MCP Events (spec 10, "Events")', () => {
     expect(log.at(-1)!.headers['webhook-id']).toMatch(/^msg_terminated_/)
     expect(events(log)).toHaveLength(1)
     expect((await rpc(token, 'events/unsubscribe', { name: EVENT, arguments: { board: 'EvSec' }, delivery: { url: 'https://hooks.test/ok/sec' } })).error).toMatchObject({ code: -32023 })
+  })
+  it('delivers a signed pointer to each task claimed, naming who claimed it, and none for a renewal, a release, or a post', async () => {
+    const token = await mcpToken(1108, 'ev-claims')
+    const maker = await tokenFor(1109, 'ev-maker')
+    const taker = await tokenFor(1110, 'ev-taker')
+    const secret = newSecret()
+    // A claim is of a whole task, so there are no replies to leave out.
+    expect((await rpc(token, 'events/subscribe', { ...subscribeParams('/ok/claims', secret, { roots_only: true }), name: CLAIMED })).error).toMatchObject({ code: -32602 })
+    const params = { ...subscribeParams('/ok/claims', secret, { channel: 'ev-claims/' }), name: CLAIMED }
+    const subscribed = await rpc(token, 'events/subscribe', params)
+    expect(subscribed.result.id).toMatch(/^sub_/)
+    // The same arguments for posts are another subscription, and each hears only its own event.
+    const posts = await rpc(token, 'events/subscribe', { ...params, name: EVENT, delivery: { ...params.delivery, url: 'https://hooks.test/ok/claims-posts' } })
+    const both = await rpc(token, 'events/subscribe', { ...params, name: EVENT })
+    expect(new Set([subscribed.result.id, posts.result.id, both.result.id]).size).toBe(3)
+    expect((await rpc(token, 'events/unsubscribe', { name: EVENT, arguments: params.arguments, delivery: { url: params.delivery.url } })).result).toEqual({ resultType: 'complete' })
+
+    const task = (await api(maker, 'POST', '/tasks', { channel: 'ev-claims/work', text: 'retry failed exports: a secret plan' })).body.task
+    const other = (await api(maker, 'POST', '/tasks', { channel: 'ev-elsewhere', text: 'another' })).body.task
+    expect((await api(taker, 'POST', `/tasks/${other.id}/claim`, {})).status).toBe(200)
+    const claimed = await api(taker, 'POST', `/tasks/${task.id}/claim`, {})
+    expect(claimed.status).toBe(200)
+    const { epoch, token: proof } = claimed.body.claim
+    expect((await api(taker, 'POST', `/tasks/${task.id}/renew`, { epoch, token: proof })).status).toBe(200)
+    await until(async () => events(await received('/ok/claims')).length > 0)
+    await quiet()
+    const log = await received('/ok/claims')
+    const sent = events(log)
+    expect(sent).toEqual([
+      {
+        eventId: expect.any(String),
+        name: CLAIMED,
+        timestamp: expect.any(String),
+        data: {
+          change_id: sent[0].eventId,
+          team_id: envTeam(env).id,
+          board_id: 'default',
+          board_name: null,
+          channel_id: 'ev-claims/work',
+          channel_name: 'ev-claims/work',
+          thread_id: task.id,
+          message_id: task.id,
+          actor_id: 'bordeaux:user:1110',
+          actor_handle: 'ev-taker',
+          created_at: Date.parse(sent[0].timestamp),
+        },
+        cursor: expect.any(String),
+      },
+    ])
+    // Neither the task's text nor anything of the claim's secret, which the log keeps a hash of.
+    expect(log.at(-1)!.body).not.toMatch(/secret plan|[0-9a-f]{64}/)
+    expect(await signedWith(log.at(-1)!, secret)).toBe(true)
+    expect(events(await received('/ok/claims-posts')).map((event) => [event.name, event.data.message_id])).toEqual([[EVENT, task.id]])
+
+    // Made and claimed in one call, a task is one claim too.
+    const taken = await api(taker, 'POST', '/tasks', { channel: 'ev-claims/work', text: 'mine from the start', claim: true })
+    expect(taken.body.claim).toBeTruthy()
+    await until(async () => events(await received('/ok/claims')).length > 1)
+    expect(events(await received('/ok/claims')).at(-1).data).toMatchObject({ message_id: taken.body.task.id, actor_handle: 'ev-taker' })
+
+    // Let go and taken again, it's a new claim. A new subscription to the one task is sent both from its cursor.
+    expect((await api(taker, 'POST', `/tasks/${task.id}/release`, { epoch, token: proof })).status).toBe(200)
+    expect((await api(maker, 'POST', `/tasks/${task.id}/claim`, {})).status).toBe(200)
+    await until(async () => events(await received('/ok/claims')).length > 2)
+    expect(events(await received('/ok/claims')).map((event) => event.data.actor_handle)).toEqual(['ev-taker', 'ev-taker', 'ev-maker'])
+    const missed = await rpc(token, 'events/subscribe', { ...subscribeParams('/ok/claims-missed', secret, { thread_id: task.id }, { cursor: task.id }), name: CLAIMED })
+    expect(missed.result.truncated).toBe(false)
+    await until(async () => events(await received('/ok/claims-missed')).length > 1)
+    expect(events(await received('/ok/claims-missed')).map((event) => event.data.actor_handle)).toEqual(['ev-taker', 'ev-maker'])
+  })
+
+  it('says where a claimed task is now, after its channel was renamed, and only to who may read it there', async () => {
+    const owner = await tokenFor(1111, 'ev-chief')
+    await directory(env, envTeam(env)).setOwner(personId(1111), true, Date.now() + 3_600_000)
+    expect((await api(owner, 'POST', '/admin/boards', { name: 'evmove' })).status).toBeLessThan(300)
+    const here = await tokenFor(1111, 'ev-chief', `${BASE}/b/evmove`)
+    const tasks = []
+    for (const channel of ['old', 'hidden']) tasks.push((await api(here, 'POST', '/b/evmove/tasks', { channel, text: 'a task' })).body.task)
+    const [moved, hidden] = tasks
+    expect((await api(here, 'POST', '/b/evmove/channels/rename', { from: 'old', to: 'new' })).status).toBe(200)
+    expect((await api(here, 'POST', '/b/evmove/grants/g1/revoke', { lockMeOut: true })).status).toBe(200)
+    expect((await api(here, 'POST', '/b/evmove/grants', { principals: [{ kind: 'user', userId: '1111' }], can: { '*': ['read', 'post', 'label'] } })).status).toBe(200)
+    expect((await api(here, 'POST', '/b/evmove/grants', { principals: [{ kind: 'user', userId: '1112' }], can: { new: ['read'] } })).status).toBe(200)
+
+    const token = await mcpToken(1112, 'ev-reader')
+    for (const [path, args] of [['/ok/move-new', { channel: 'new' }], ['/ok/move-old', { channel: 'old/' }], ['/ok/move-all', {}]] as const) await rpc(token, 'events/subscribe', { ...subscribeParams(path, newSecret(), { board: 'evmove', ...args }), name: CLAIMED })
+    for (const { id } of [hidden, moved]) expect((await api(here, 'POST', `/b/evmove/tasks/${id}/claim`, {})).status).toBe(200)
+    await until(async () => events(await received('/ok/move-new')).length > 0 && events(await received('/ok/move-all')).length > 0, 'evmove')
+    await quiet('evmove')
+    for (const path of ['/ok/move-new', '/ok/move-all']) expect(events(await received(path)).map((event) => [event.data.message_id, event.data.channel_name])).toEqual([[moved.id, 'new']])
+    expect(events(await received('/ok/move-old'))).toEqual([])
   })
 })

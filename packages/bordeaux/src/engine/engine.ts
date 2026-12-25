@@ -63,7 +63,7 @@ function scheduleAt(given: string): number {
 const blindSchedule = (schedule: ScheduleView, access: Access, ownActor: string): ScheduleView =>
   access.readable(schedule.channel) ? schedule : { ...schedule, text: blindText(schedule.text, ownActor) }
 import { createViewTables, Views } from './views.ts'
-import { CODES, EventsError, REPLAY_MAX, SUBSCRIPTIONS_MAX, Subscriptions, type SubscribeInput } from './subscriptions.ts'
+import { CODES, EventsError, LOGGED, POSTED, REPLAY_MAX, SUBSCRIPTIONS_MAX, Subscriptions, type SubscribeInput } from './subscriptions.ts'
 import { seenFor, type Along, type AlongEach, type WriteContext } from './writes.ts'
 import { createTasks, LEASE_MIN_S, mayReady, taskLimits } from './tasks.ts'
 import type { BoardBinding } from '@vercel/board'
@@ -346,7 +346,11 @@ export class BoardEngine {
     this.schemaState = this.loadState('schemas', emptySchemas)
     this.scheduleState = this.loadState('schedules', emptySchedules)
     this.registry = this.loadState('registry', () => ({ byOwner: {} }) as RegistryState)
-    this.subscriptions = new Subscriptions(storage.sql)
+    this.subscriptions = new Subscriptions(storage.sql, {
+      root: (id) => this.log.history({ gte: id, lte: id })[0],
+      channels: () => this.views.channels,
+      actors: () => this.views.actors,
+    })
     storage.sql.exec('create table if not exists bx_queues (owner text primary key, data text not null)')
     // Every platform event an inbox has taken, by its derived ID: a platform's resend after the
     // first was handled lands once (upstream keeps its inbox sessions for this, forever).
@@ -488,7 +492,7 @@ export class BoardEngine {
     // A match that fails is the board's to note, never the write's: the write has landed.
     if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.matchOrNote()
     else if (rows.length > 0) this.storage.sql.exec("update bx_state set data = ? where key = 'watch-position'", String(rows.at(-1)!.index))
-    // MCP Events' subscriptions, likewise: a post each wants is queued before the write answers.
+    // MCP Events' subscriptions, likewise: a post or a claim each wants is queued before the write answers.
     try {
       if (this.subscriptions.follow((gte, lte) => this.log.history({ gte, lte }), () => this.log.head(), Date.now()) > 0) this.armDeliveries()
     } catch (error) {
@@ -526,7 +530,7 @@ export class BoardEngine {
 
   /**
    * Keeps an MCP Events subscription, or renews a live one (spec 10, "Events"). A new one is sent
-   * the posts it wants since `cursor`, at most the last REPLAY_MAX and none older than `maxAgeMs`,
+   * the posts or claims it wants since `cursor`, at most the last REPLAY_MAX and none older than `maxAgeMs`,
    * and says `truncated` when it starts later than that. A renewal's cursor changes nothing.
    */
   subscribe(input: SubscribeInput, root: number | undefined, refreshBefore: number, now: number) {
@@ -552,8 +556,8 @@ export class BoardEngine {
           const page = this.log.history({ gte: at + 1, lte: Math.min(head, at + 200) })
           if (page.length === 0) break
           const recent = page.filter((event) => new Date(event.createdAt).getTime() >= floor)
-          // Only a post left out makes it truncated: the log's other events were never deliveries.
-          if (page.some((event) => event.type === 'message.posted' && new Date(event.createdAt).getTime() < floor)) truncated = true
+          // Only an event of its kind left out makes it truncated: the log's others were never deliveries.
+          if (page.some((event) => event.type === LOGGED[input.event ?? POSTED] && new Date(event.createdAt).getTime() < floor)) truncated = true
           this.subscriptions.queue(recent, now, input.id)
           at = page.at(-1)!.index
         }
