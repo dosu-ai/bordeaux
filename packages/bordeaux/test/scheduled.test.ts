@@ -32,7 +32,10 @@ const github = async (input: RequestInfo | URL, init?: RequestInit) => {
   const id = /^https:\/\/api\.github\.com\/user\/(\d+)$/.exec(url)?.[1]
   if (id) return Response.json({ id: Number(id), login: org.get(id) ?? `left${id}` })
   const login = /^https:\/\/api\.github\.com\/orgs\/acme\/memberships\/(.+)$/.exec(url)?.[1]
-  if (login) return [...org.values()].includes(login) ? Response.json({ state: 'active', role: 'member' }) : Response.json({ message: 'Not Found' }, { status: 404 })
+  if (login) {
+    const member = [...org].find(([, held]) => held === login)
+    return member ? Response.json({ state: 'active', role: 'member', user: { id: Number(member[0]), login } }) : Response.json({ message: 'Not Found' }, { status: 404 })
+  }
   return new Response('unexpected', { status: 500 })
 }
 
@@ -134,6 +137,19 @@ describe('a schedule due after its token expired', () => {
     await goTo(2 * HOUR)
     expect(await now()).toMatchObject({ state: 'canceled', sent: 0, last: null, canceled: { reason: 'canceled' } })
     expect((await api(token, 'GET', '/messages?channel=expiry-910')).body.messages ?? []).toEqual([])
+  })
+
+  it("doesn't take the membership of whoever got a former member's login while GitHub is asked", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await withApp(true)
+    const now = await scheduled(911, 'ivy', { in: '2h' })
+    // GitHub says 911 is `left911`, and by the next question a member has that login.
+    org.set('912', 'left911')
+    await goTo(2 * HOUR)
+    expect(await now()).toMatchObject({ state: 'pending', sent: 0 })
+    org.set('912', 'jun')
+    await goTo(3 * HOUR)
+    expect(await now()).toMatchObject({ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } })
   })
 
   it("ends on a board with no GitHub App, which can't ask", async () => {

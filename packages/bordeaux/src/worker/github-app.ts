@@ -120,21 +120,25 @@ async function askAsApp<T>(app: NonNullable<ReturnType<typeof appOf>>, path: str
   return (await response.json()) as T
 }
 
-/** `login`'s membership of `org`, as the App sees it: active with a role, or null for none. */
-export async function membershipOf(env: BordeauxEnv, team: Team, org: string, login: string, send: Fetch = fetch): Promise<{ role: string } | null | 'unknown'> {
+/** `login`'s membership of `org`, as the App sees it: active, with a role and whose it is by GitHub user ID, or null for none. */
+export async function membershipOf(env: BordeauxEnv, team: Team, org: string, login: string, send: Fetch = fetch): Promise<{ role: string; id?: number } | null | 'unknown'> {
   const app = appOf(env, team)
   if (!app) return 'unknown'
-  const found = await askAsApp<{ state?: string; role?: string }>(app, `/orgs/${encodeURIComponent(org)}/memberships/${encodeURIComponent(login)}`, `whether ${login} is in ${org}`, send)
-  return found?.state === 'active' ? { role: found.role ?? 'member' } : null
+  const found = await askAsApp<{ state?: string; role?: string; user?: { id: number } | null }>(app, `/orgs/${encodeURIComponent(org)}/memberships/${encodeURIComponent(login)}`, `whether ${login} is in ${org}`, send)
+  return found?.state === 'active' ? { role: found.role ?? 'member', id: found.user?.id } : null
 }
 
 /**
  * Whether the person with GitHub user ID `id` is in `org` now, as the App sees it: `membershipOf`
  * for whatever their login is today, since a login can change, and can be someone else's later.
+ * Throws if it became someone else's between the two questions: asking again finds the new one.
  */
 export async function membershipOfId(env: BordeauxEnv, team: Team, org: string, id: string, send: Fetch = fetch): ReturnType<typeof membershipOf> {
   const app = appOf(env, team)
   if (!app) return 'unknown'
   const person = await askAsApp<{ login: string }>(app, `/user/${encodeURIComponent(id)}`, `who user ${id} is`, send)
-  return person && membershipOf(env, team, org, person.login, send)
+  if (!person) return null
+  const found = await membershipOf(env, team, org, person.login, send)
+  if (found !== null && found !== 'unknown' && found.id !== undefined && String(found.id) !== id) throw new Error(`GitHub's login for user ${id} changed while it was asked`)
+  return found
 }
