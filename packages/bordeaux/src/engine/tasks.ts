@@ -96,11 +96,29 @@ export const NEEDS_WALK_MAX = 500
 const isId = (value: string) => /^[^\s:]+:\S+$/.test(value)
 
 /**
- * The events that may make a task ready to claim, or bring a ready one where a claim looks: by its
- * labels, or its channel's name. A task that completes says which ones it made ready (`task.ready`).
+ * Whether each task event may make a task ready to claim. One that completes a task doesn't: it says
+ * which it made ready (`task.ready`). Every event is here, so one upstream adds fails to compile until
+ * it is too.
  */
-const READYING: ReadonlySet<string> = new Set<BoardEvent['type']>(['task.created', 'task.assigned', 'task.needs_changed', 'task.ready', 'task.released', 'task.expired', 'task.unblocked', 'task.reopened', 'labels.changed', 'channel.renamed'])
-export const mayReady = ({ type }: { type: string }) => READYING.has(type)
+const READIES: Record<Extract<BoardEvent['type'], `task.${string}`>, boolean> = {
+  'task.created': true,
+  'task.assigned': true,
+  'task.needs_changed': true,
+  'task.ready': true,
+  'task.claimed': false,
+  'task.renewed': false,
+  'task.released': true,
+  'task.expired': true,
+  'task.completed': false,
+  'task.failed': false,
+  'task.blocked': false,
+  'task.unblocked': true,
+  'task.canceled': false,
+  'task.reopened': true,
+}
+
+/** Whether an event may give a claim that waits a task: by its state, its labels, or its channel's name. */
+export const mayReady = ({ type }: { type: string }) => type === 'labels.changed' || type === 'channel.renamed' || (Object.hasOwn(READIES, type) && READIES[type as keyof typeof READIES])
 
 /**
  * The actor a task is assigned to: one of its owner's (`<owner>+<profile>`), or null for anyone who

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { SELF } from 'cloudflare:test'
-import { api, BASE, storageCalls, tokenFor } from './helpers.ts'
+import { api, BASE, soon, storageCalls, tokenFor } from './helpers.ts'
 
 const sync = [{ key: 'acme-slack', platform: 'slack' }]
-const soon = () => new Promise((resolve) => setTimeout(resolve, 200))
 const author = { id: 'acme-slack:user:U1', handle: 'ana', name: 'Ana', avatar: null, isBot: false }
 
 describe('watchers matching', () => {

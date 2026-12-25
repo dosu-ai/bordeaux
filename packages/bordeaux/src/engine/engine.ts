@@ -758,15 +758,13 @@ export class BoardEngine {
     return run
   }
 
-  /** Matches, or notes why it couldn't: whether it did. What it missed is matched the next time, so the pulls that wait are woken to try. */
-  private async matchOrNote(): Promise<boolean> {
+  /** Matches, or notes why it couldn't. What it missed is matched the next time, so the pulls that wait are woken to try. */
+  private async matchOrNote(): Promise<void> {
     try {
       await this.match()
-      return true
     } catch (error) {
       this.noteFailure('(matching)', 'all', 1, error)
       for (const waiting of this.queueChanged.values()) waiting.notify()
-      return false
     }
   }
 
@@ -2472,7 +2470,7 @@ export class BoardEngine {
     if (!changed) this.queueChanged.set(principal.id, (changed = new Waiters()))
     // Every append matches before it answers, and what it matched lands in this queue: that wakes this.
     const found = await lookUntil(deadline, changed, async () => {
-      const matched = await this.matchOrNote()
+      await this.matchOrNote()
       return this.exclusive(async () => {
         const state = this.queueOf(principal.id)
         const now = Date.now()
@@ -2481,7 +2479,7 @@ export class BoardEngine {
         const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now, channelsNow })
         for (const event of events) this.settle(principal.id, state, event)
         if (events.length > 0) this.saveQueue(principal.id, state)
-        return matches.length > 0 ? { found: matches } : { due: matched ? nextDue(state, now, pulled) : now }
+        return matches.length > 0 ? { found: matches } : { due: nextDue(state, now, pulled) }
       })
     })
     return { matches: found ?? [] }

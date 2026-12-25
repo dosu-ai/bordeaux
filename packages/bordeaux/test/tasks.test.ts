@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { api, storageCalls, tokenFor } from './helpers.ts'
+import { api, soon, storageCalls, tokenFor } from './helpers.ts'
 
 type Who = { actor: string; principal: string; profile: string | null } | null
 type TaskOf = { task: { for: string | null; assignedBy: Who; needs: string[]; needsBy: Who } }
@@ -42,7 +42,6 @@ describe('a task', () => {
 describe('a claim that waits', () => {
   const claim = (token: string, channel: string, more: object = {}) => api(token, 'POST', '/tasks/claim', { channel, ...more })
   const make = async (token: string, channel: string, more: object = {}) => (await api(token, 'POST', '/tasks', { channel, text: 'a step', ...more })).body.task as { id: string }
-  const soon = () => new Promise((resolve) => setTimeout(resolve, 200))
 
   it('gets a task made while it waits, and each task goes to one claim', async () => {
     const token = await tokenFor(241, 'otto')

@@ -1,7 +1,7 @@
 // The board's waits: what a request held open sleeps on, and what wakes it (spec 08, "Long-polls,
 // SSE, and waiters").
 
-/** Resolves once something calls `notify()`, or when the signal aborts: the waits of a feed. */
+/** Resolves once something calls `notify()`, or when the signal aborts. */
 export class Waiters {
   private readonly waiting = new Set<() => void>()
 

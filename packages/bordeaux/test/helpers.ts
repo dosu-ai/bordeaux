@@ -18,6 +18,9 @@ export async function api(token: string, method: string, path: string, body?: un
   return { status: response.status, body: (await response.json()) as any }
 }
 
+/** Long enough for a request sent just before to be waiting. */
+export const soon = () => new Promise((resolve) => setTimeout(resolve, 200))
+
 /** How many times the default board goes to its storage while `run` runs: each is CPU and rows its owner is billed for, which is what a test of a cost pins. */
 export async function storageCalls(run: () => Promise<unknown>): Promise<number> {
   const board = env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
