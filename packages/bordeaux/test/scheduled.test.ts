@@ -7,12 +7,15 @@ import { api, appKey, BASE, tokenFor } from './helpers.ts'
 // check"): it sends while its creator is still on the team, as GitHub tells the board's App.
 
 const HOUR = 3_600_000
-const T0 = Date.now()
+/** When a test starts: a day after the one before, so nothing kept from that one still counts. */
+let T0 = Date.now()
 const stub = (name: string | null = null) => env.BOARD.get(env.BOARD.idFromName(boardKey('default', name)))
 
 /** The org as GitHub has it: its members' logins now, by user ID. */
 const org = new Map<string, string>()
 let down = false
+/** What happens while GitHub is being asked. */
+let meanwhile: (() => Promise<unknown>) | undefined
 let asked: string[] = []
 
 /** GitHub, faked at the process boundary: a login that isn't in `org` belongs to no member. The rest goes where every test's does. */
@@ -21,6 +24,9 @@ const github = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input)
   if (!url.startsWith('https://api.github.com/')) return elsewhere(input, init)
   asked.push(url)
+  const run = meanwhile
+  meanwhile = undefined
+  await run?.()
   if (down) return new Response('unavailable', { status: 503 })
   if (url.endsWith('/access_tokens')) return Response.json({ token: 'ghs_app' })
   const id = /^https:\/\/api\.github\.com\/user\/(\d+)$/.exec(url)?.[1]
@@ -33,9 +39,11 @@ const github = async (input: RequestInfo | URL, init?: RequestInit) => {
 let key: string
 beforeAll(async () => void (key = await appKey()))
 beforeEach(() => {
+  T0 += 24 * HOUR
   vi.useFakeTimers({ toFake: ['Date'], now: T0 })
   vi.spyOn(globalThis, 'fetch').mockImplementation(github as typeof fetch)
   down = false
+  meanwhile = undefined
   asked = []
 })
 afterEach(() => {
@@ -55,6 +63,10 @@ const goTo = async (ms: number, name: string | null = null) => {
   vi.setSystemTime(T0 + ms)
   await runDurableObjectAlarm(stub(name))
 }
+
+/** A dev sign-in as an owner or a guest. */
+const devToken = async (who: Record<string, unknown>) =>
+  ((await (await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify(who) })).json()) as { access_token: string }).access_token
 
 /** A person's schedule, made with a token good for an hour, and how it stands whenever it's read. */
 async function scheduled(id: number, login: string, input: Record<string, unknown>) {
@@ -110,9 +122,25 @@ describe('a schedule due after its token expired', () => {
     // More tries than a failing send gets.
     for (let tries = 0; tries < 12; tries++) await goTo(2 * HOUR + tries * 5 * 60_000)
     expect(await now()).toMatchObject({ state: 'pending', sent: 0 })
+    // An operator sees why.
+    const owner = await devToken({ id: 909, login: 'hal', owner: true })
+    expect((await api(owner, 'GET', '/admin/health')).body.failures.latest).toMatchObject({ queue: '(schedules)', error: expect.stringContaining('still in the org') })
     down = false
     await goTo(3 * HOUR)
     expect(await now()).toMatchObject({ state: 'done', sent: 1 })
+  })
+
+  it("doesn't send what's canceled while GitHub is asked", async () => {
+    await withApp(true)
+    org.set('910', 'ivy')
+    const now = await scheduled(910, 'ivy', { every: '2h' })
+    const { id } = await now()
+    vi.setSystemTime(T0 + 2 * HOUR)
+    const token = await tokenFor(910, 'ivy')
+    meanwhile = async () => expect((await api(token, 'POST', `/schedules/${id}/cancel`)).body).toMatchObject({ canceled: true })
+    await goTo(2 * HOUR)
+    expect(await now()).toMatchObject({ state: 'canceled', sent: 0, last: null, canceled: { reason: 'canceled' } })
+    expect((await api(token, 'GET', '/messages?channel=expiry-910')).body.messages ?? []).toEqual([])
   })
 
   it("ends on a board with no GitHub App, which can't ask", async () => {
@@ -127,8 +155,7 @@ describe('a schedule due after its token expired', () => {
     const ada = await tokenFor(907, 'ada')
     await api(ada, 'POST', '/admin/boards', { name: 'expiry-guests' })
     expect((await api(ada, 'POST', '/admin/guests?board=expiry-guests', { id: 908, login: 'gus' })).status).toBe(201)
-    const signedIn = await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id: 908, login: 'gus', guest: 'expiry-guests' }) })
-    const { access_token: guest } = (await signedIn.json()) as { access_token: string }
+    const guest = await devToken({ id: 908, login: 'gus', guest: 'expiry-guests' })
     await api(guest, 'POST', '/b/expiry-guests/schedules', { channel: 'support', text: 'later', in: '2h' })
     await withApp(true, 'expiry-guests')
     await goTo(2 * HOUR, 'expiry-guests')

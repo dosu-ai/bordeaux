@@ -8,30 +8,51 @@ import { RECHECK_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import { membershipOfId } from './github-app.ts'
 import { Lru } from './lru.ts'
-import type { Team } from './team.ts'
+import { registry } from './registry.ts'
+import { hubOf, teamOfRecord, type Team } from './team.ts'
 
 type Creator = Schedule['as']['principal']
 
-/** How long GitHub gets to answer: the board's other timers wait on this one. */
+/** Why a creator couldn't be checked: the send waits, rather than count as a try. */
+export class Unanswered extends Error {}
+
+/** How long GitHub gets to answer for one creator, and how long a team isn't asked about again after it doesn't: the board's other timers wait on this. */
 const ANSWER_MS = 10_000
+const QUIET_MS = 60_000
 
 /**
  * Until when each member found in their org isn't asked about again, as a sign-in's renewal isn't.
  * Only a yes is kept: a no ends the schedule, and someone let back in may make another at once.
  */
 const members = new Lru<string, number>(1000)
+/** Teams whose last check got no answer: until when they aren't asked again, and why. */
+const quiet = new Lru<string, { until: number; why: string }>(1000)
 
 /**
  * Whether the person with GitHub user ID `id` is on the team now. False on a board that can't ask
- * (no org, or no GitHub App), whose people sign in again instead. Throws when GitHub doesn't answer.
+ * (no org, or no GitHub App), whose people sign in again instead. Throws `Unanswered` when GitHub
+ * doesn't say.
  */
 async function onTeam(env: BordeauxEnv, team: Team, id: string): Promise<boolean> {
   if (team.person !== undefined) return id === team.person
-  if (!team.org) return false
-  const key = `${team.id} ${team.org} ${id}`
+  const key = `${team.id} ${id}`
   if ((members.get(key) ?? 0) > Date.now()) return true
-  const found = await membershipOfId(env, team, team.org, id, (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(ANSWER_MS) }))
-  if (found === null || found === 'unknown') return false
+  const silent = quiet.get(team.id)
+  if (silent && silent.until > Date.now()) throw new Unanswered(silent.why)
+  try {
+    // A hosted board keeps its team as its last request found it: the org may have a new login since.
+    const hub = hubOf(env)
+    const record = hub && (await registry(env).byId(team.id))
+    const now = hub && record ? teamOfRecord(record, hub) : team
+    if (!now.org) return false
+    const signal = AbortSignal.timeout(ANSWER_MS)
+    const found = await membershipOfId(env, now, now.org, id, (input, init) => fetch(input, { ...init, signal }))
+    if (found === null || found === 'unknown') return false
+  } catch (error) {
+    const why = `couldn't check that a schedule's creator is still in the org: ${(error as Error).message}`
+    quiet.set(team.id, { until: Date.now() + QUIET_MS, why })
+    throw new Unanswered(why)
+  }
   members.set(key, Date.now() + RECHECK_MS)
   return true
 }
@@ -45,7 +66,7 @@ function lasting(principal: Creator): Creator {
 
 /**
  * A schedule's creator and what they may do on `board` now, or null once that's nothing.
- * `accessNow` is board()'s policy.
+ * `accessNow` is board()'s policy. Throws `Unanswered` when GitHub has to say and doesn't.
  *
  * A guest (a person whose access was narrowed, as a guest's always is) is capped by their
  * invitation as it stands, and a schedule made before their last removal ends, even once they're

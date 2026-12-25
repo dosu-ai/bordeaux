@@ -16,7 +16,7 @@ import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
 import { bytes } from '../worker/limits.ts'
 import { registry } from '../worker/registry.ts'
 import { DESTROYED } from '../worker/directory.ts'
-import { scheduledCreator } from '../worker/scheduled.ts'
+import { scheduledCreator, Unanswered } from '../worker/scheduled.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import type { Collected, DeadLetter, Failure, Health } from './engine.ts'
 import type { Redaction } from './redact.ts'
@@ -608,11 +608,13 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     try {
       principal = await scheduledCreator(this.env, team, name, schedule, (creator) => binding.accessNow(creator))
     } catch (error) {
-      // With no answer (GitHub is down, say) the send waits: it isn't a try, or a long outage would
-      // use them up and leave a repeat that never sends again.
-      console.error(`[bordeaux] ${timer.name} waits: the board couldn't check its creator: ${(error as Error).message}`)
+      if (!(error instanceof Unanswered)) throw error
+      // Not a try: a long outage would use them up, and leave a repeat that never sends again.
+      this.engine.noteFailure('(schedules)', `s${id}`, timer.attempt, error)
       return this.engine.later(timer, Date.now() + 5 * 60_000)
     }
+    // GitHub may have taken a while to answer: a schedule canceled meanwhile doesn't send.
+    if (this.engine.ended(id)) return
     if (!principal) return this.engine.endSchedule(id, 'revoked')
     const handle = binding.handle({ identity: { ...schedule.as, principal }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.
