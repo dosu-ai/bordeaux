@@ -50,6 +50,30 @@ describe('the hosted inspector', () => {
     expect(((await posted.json()) as any).message.by.principal).toBe('bordeaux:user:97')
   })
 
+  it('opens a link to a task, signing in on the way', async () => {
+    const link = '/inspect/c/dev/web?thread=12'
+    const away = await SELF.fetch(`${BASE}${link}`, { redirect: 'manual' })
+    expect(away.status).toBe(302)
+    const signIn = new URL(away.headers.get('location')!)
+    expect(signIn.pathname).toBe('/inspect/login')
+    signIn.searchParams.set('id', '96')
+    const login = await SELF.fetch(signIn, { redirect: 'manual' })
+    expect(login.headers.get('location')).toBe(`${BASE}${link}`)
+
+    const opened = await SELF.fetch(`${BASE}${link}`, { redirect: 'manual', headers: { cookie: jar(login) } })
+    expect(opened.status).toBe(200)
+    expect(await opened.text()).toContain('<meta name="inspect-base" content="/inspect">')
+  })
+
+  it("signs in only to its own page's paths", async () => {
+    for (const to of ['https://elsewhere.test/', '//elsewhere.test/', '/../..//elsewhere.test/', '/%2e%2e/admin/boards', '/..\\..\\/elsewhere.test']) {
+      const login = await SELF.fetch(`${BASE}/inspect/login?${new URLSearchParams({ id: '96', to })}`, { redirect: 'manual' })
+      const at = new URL(login.headers.get('location')!)
+      expect(at.origin, to).toBe(BASE)
+      expect(at.pathname, to).toMatch(/^\/inspect\//)
+    }
+  })
+
   it("answers only its own page, and only someone signed in", async () => {
     const cookie = jar(await SELF.fetch(`${BASE}/inspect/login?id=98`, { redirect: 'manual' }))
     expect((await page(cookie, '/inspect/board/me', { headers: { 'x-inspect-token': 'other' } })).status).toBe(403)
@@ -57,7 +81,10 @@ describe('the hosted inspector', () => {
     // A write must carry this origin.
     const write = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'x', text: 'no' }) }
     expect((await page(cookie, '/inspect/board/messages', write)).status).toBe(403)
-    expect((await page(cookie, '/inspect/board/../admin/boards')).status).not.toBe(200)
+    // Climbing out of the proxy reaches the page, never the board's admin routes, however it's written.
+    const climbed = await page(cookie, '/inspect/board/../admin/boards')
+    expect(climbed.headers.get('content-type')).toContain('text/html')
+    expect((await page(cookie, '/inspect/board/..%2fadmin/boards')).status).toBe(400)
     expect((await page('', '/inspect/board/me')).status).toBe(401)
     // Signing out is a POST from this page: a link or another site can't do it.
     const shown = await SELF.fetch(`${BASE}/inspect/logout`, { headers: { cookie } })
