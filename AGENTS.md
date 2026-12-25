@@ -51,7 +51,7 @@ Do your own code review, run `/simplify`, `/code-review`, and `/security-review`
 ## upstream
 
 Bordeaux cannot contribute to vercel/board, and never edits upstream's files. The pin is
-`@vercel/board` 0.87.1 at `30ec6de` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
+`@vercel/board` 0.88.0 at `88e8eb8` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
 [.claude/skills/upstream-upgrade](./.claude/skills/upstream-upgrade/SKILL.md).
 [spec/00](./spec/00-overview.md#working-around-upstream) ranks the ways around it; prefer
 the earliest that works:

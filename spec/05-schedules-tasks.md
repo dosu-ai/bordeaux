@@ -8,11 +8,17 @@
 | --- | --- | --- |
 | `POST /schedules` | `{ channel\|re, text, labels?, noSync?, attachments?, in?, at?, every?, until?, for?, times? }` | 201 `{ schedule, mentions? }` |
 | `GET /schedules` | `re?`, `channel?`, `by?`, `all?` | `{ schedules }`, oldest first, pending only unless `all` |
+| `POST /schedules/:id/update` | strict `{ every }` | `{ schedule }`, with its next send at now plus `every` (since 0.88.0) |
 | `POST /schedules/:id/cancel` | — | `{ schedule, canceled }`. Cancelling twice answers `canceled:false`. |
 
 Permissions: creating needs `post`, plus `label` when labels are set. Cancelling is allowed for
 the creator while it may still post there, or for anyone with `manage` in the channel. For
 anyone else the schedule doesn't exist (404).
+
+Updating is for the creator alone, while it may still post there (and label, when the schedule has
+labels). Anyone else gets 403 where they can read the channel, `manage` or not, and 404 where they
+can't. A schedule that is done or canceled answers 409 `schedule_ended`. One that doesn't repeat, or
+whose next send would fall after its `until`, answers 400.
 
 `ScheduleView` has these fields: `id` (`s<n>`), `channel`, `re`, `text`, `labels`, `noSync`,
 `attachments`, `first`, `every` (ms or null), `until`, `times`, `sent`, `next`, `last`, `state`
@@ -29,6 +35,8 @@ There is no cron syntax.
   - The first send is at `at`, or else at now plus `in` or `every`.
   - An `at` more than 60 s in the past is refused.
 - **Repeats.** `every` must be at least 1 minute.
+- **Changing the interval.** An update sets `every`, under the same limits, and moves the next
+  send to now plus `every`. The same `every` changes nothing, the next send included.
 - **When to stop.** At most one of `until`, `for`, or `times`, and only together with
   `every`. Every instant must fall within 366 days of now.
 - **Replies.** A reply schedule (`re`) attaches to the thread's root and takes its channel from
@@ -50,8 +58,12 @@ There is no cron syntax.
    resolution run. The post's ID is `derive('board-schedule', id, n)`, so a crash before the
    send is recorded never posts twice. If the middleware drops the send, the schedule is
    canceled with reason `dropped`.
-5. **Recording** appends `schedule.fired{id, n, message, next}` and arms the next send. Slots
+5. **Recording** appends `schedule.fired{id, n, message, next, from?}` and arms the next send. Slots
    that were missed are skipped, never replayed. Sending stops at `times` or `until`.
+6. **Updating** appends `schedule.updated{id, by, every, next}` and arms a timer at `next`; the
+   timer it replaces is stale. An update that lands while a send is on its way keeps its own
+   `next`: `from` is the index of the last update the send had read, so the fold can tell. Upstream
+   arms these timers again when a deployment takes over; bordeaux has no takeover, as below.
 
 **Δ** bordeaux runs timers on Durable Object alarms, so pending sends survive restarts and
 deploys. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on

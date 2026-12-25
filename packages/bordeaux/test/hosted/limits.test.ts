@@ -48,6 +48,7 @@ describe("a hosted team's limits", () => {
     const token = await tokenAt(url)
     const first = await call(url, token, 'POST', '/messages', { channel: 'general', text: 'the first write reports what the board holds' })
     expect(first.status).toBe(201)
+    const { schedule } = (await call(url, token, 'POST', '/schedules', { channel: 'general', text: 'again', every: '1h' })).body
     // Lowered on its record after the board was served: the board's DO is sent the new limit.
     await relimit(url, { dataBytes: 1 })
     const second = await call(url, token, 'POST', '/messages', { channel: 'general', text: 'over' })
@@ -58,6 +59,9 @@ describe("a hosted team's limits", () => {
     expect((await call(url, token, 'GET', '/me/inbox')).status).toBe(200)
     expect((await call(url, token, 'POST', '/me/inbox', { id: first.body.message.id })).body).toMatchObject({ error: { code: 'limit_data' } })
     expect((await call(url, token, 'POST', '/me/inbox/follow', { channel: 'general' })).body).toMatchObject({ error: { code: 'limit_data' } })
+    // Changing a schedule's interval is a write; canceling it stops more coming.
+    expect((await call(url, token, 'POST', `/schedules/${schedule.id}/update`, { every: '1m' })).body).toMatchObject({ error: { code: 'limit_data' } })
+    expect((await call(url, token, 'POST', `/schedules/${schedule.id}/cancel`, {})).status).toBe(200)
     expect((await call(url, token, 'POST', `/messages/${first.body.message.id}/delete`, {})).status).toBe(200)
   })
 

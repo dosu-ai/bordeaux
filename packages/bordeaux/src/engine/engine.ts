@@ -32,7 +32,7 @@ import { createInbox } from './inbox.ts'
 import { READER_PREFIXES, readerEvents, readerSession, readerStore } from './readers.ts'
 import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, underPaths, type AccessState, type RenameLines } from './access.ts'
 import { attachmentNotFound, createFileTables, Files } from './files.ts'
-import { createdBy, emptySchedules, foldSchedules, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
+import { createdBy, emptySchedules, foldSchedules, interval, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
 import { emptySchemas, findSchema, foldSchemas, listSchemas, registering, schemaEvents, schemaView, SCHEMAS_SESSION, type SchemasState } from './schemas.ts'
 
 registerSession(ACCESS_SESSION, accessEvents)
@@ -48,6 +48,16 @@ export type Timer =
   | { name: string; dueAt: number; kind: 'wake'; payload: { owner: string }; attempt: number }
   | { name: string; dueAt: number; kind: 'run'; payload: Record<string, never>; attempt: number }
   | { name: string; dueAt: number; kind: 'deliver'; payload: Record<string, never>; attempt: number }
+
+const scheduleNotFound = (id: number | string) => () => notFound(`schedule not found: s${id}`, 'schedule_not_found')
+
+/** The schedule an ID names: `s12` (upstream a2.ts `scheduleAt`). */
+function scheduleAt(given: string): number {
+  const bare = given.replace(/^s{1,2}/, '')
+  const id = indexOf(bare)
+  if (id === null || id === 0) throw scheduleNotFound(bare)()
+  return id
+}
 
 /** A schedule's text as its creator sees it where it can't read (upstream a2.ts `blindSchedule`). */
 const blindSchedule = (schedule: ScheduleView, access: Access, ownActor: string): ScheduleView =>
@@ -1415,7 +1425,7 @@ export class BoardEngine {
     })
   }
 
-  // --- Schedules (upstream a2.ts schedule, schedules, cancelSchedule, and schedules.ts) ---
+  // --- Schedules (upstream a2.ts schedule, schedules, updateSchedule, cancelSchedule, and schedules.ts) ---
 
   /** The schedules `visible` lets the caller see, as a query narrows them (upstream schedules.ts `list`). */
   /**
@@ -1456,6 +1466,11 @@ export class BoardEngine {
   private arm(name: string, dueAt: number, what: Pick<Timer, 'kind' | 'payload'>, attempt = 1) {
     this.storage.sql.exec('insert or ignore into bx_timers (name, due_at, kind, payload, attempt) values (?, ?, ?, ?, ?)', name, dueAt, what.kind, JSON.stringify(what.payload), attempt)
     void this.rearm()
+  }
+
+  /** Arms a schedule's next send, if it has one: `dueSend` skips a timer that doesn't match the schedule as it is then. */
+  private armSend(name: string, { id, sent, next }: Schedule) {
+    if (next !== null) this.arm(name, next, { kind: 'schedule.due', payload: { id, n: sent, at: next } })
   }
 
   /** Sets the alarm to the earliest timer, or clears it when there's none. */
@@ -1532,7 +1547,7 @@ export class BoardEngine {
         },
       ])
       const created = this.scheduleState.byId[row!.index]!
-      if (created.next !== null) this.arm(`first-${created.id}-${created.sent}`, created.next, { kind: 'schedule.due', payload: { id: created.id, n: created.sent, at: created.next } })
+      this.armSend(`first-${created.id}-${created.sent}`, created)
       return { schedule: scheduleView(created, this.views.actors) }
     })
   }
@@ -1550,12 +1565,44 @@ export class BoardEngine {
     return { schedules: listed.map((schedule) => blindSchedule(schedule, principal.access, actor.id)) }
   }
 
+  /**
+   * Changes a pending repeating schedule's interval in place: the next send moves to now plus
+   * `every`, and the same `every` changes nothing. Only its creator may, while they can post there
+   * (upstream schedules.ts `update`).
+   */
+  async updateSchedule(caller: Caller, { id: given, every: asked }: In<'updateSchedule'>): Promise<Out<'updateSchedule'>> {
+    const id = scheduleAt(given)
+    const { access } = caller.principal
+    const missing = scheduleNotFound(id)
+    return this.exclusive(async () => {
+      if (!this.scheduleState.byId[id]) throw missing()
+      const [{ channel }] = (await this.placed([this.scheduleState.byId[id]])) as [Schedule]
+      // Δ Read after the await, since the alarm doesn't wait for this lock and may have ended it
+      // meanwhile. Nothing awaits from here to the append, so upstream's second check isn't needed.
+      const schedule = { ...this.scheduleState.byId[id]!, channel }
+      const answer = (now: Schedule) => ({ schedule: blindSchedule(scheduleView({ ...now, channel }, this.views.actors), access, caller.actor.id) })
+      if (!createdBy(schedule, caller)) {
+        if (!access.readable(channel)) throw missing()
+        throw forbidden('only its creator may update a schedule')
+      }
+      if (Object.keys(schedule.labels).length > 0) authorize(access, 'label', channel)
+      if (schedule.next === null) throw new HttpError(409, 'schedule_ended', 'this schedule is already done or canceled')
+      if (schedule.every === null) throw badRequest('only repeating schedules have an `every` interval to update')
+      const every = interval(asked)
+      if (every === schedule.every) return answer(schedule)
+      const next = Date.now() + every
+      if (schedule.until !== null && next > schedule.until) throw badRequest('the schedule stops before its next send')
+      const [row] = this.appendSchedules([{ type: 'schedule.updated', payload: { id, by: caller.author, every, next } }])
+      const updated = this.scheduleState.byId[id]!
+      this.armSend(`update-${id}-${row!.index}`, updated)
+      return answer(updated)
+    })
+  }
+
   /** Its creator may cancel it while they can post there, and so may `manage` in its channel (upstream schedules.ts `cancel`). */
   async cancelSchedule(caller: Caller, { id: given }: In<'cancelSchedule'>): Promise<Out<'cancelSchedule'>> {
-    const bare = given.replace(/^s{1,2}/, '')
-    const id = indexOf(bare)
-    const missing = () => notFound(`schedule not found: s${bare}`, 'schedule_not_found')
-    if (id === null || id === 0) throw missing()
+    const id = scheduleAt(given)
+    const missing = scheduleNotFound(id)
     return this.exclusive(async () => {
       if (!this.scheduleState.byId[id]) throw missing()
       const [schedule] = await this.placed([this.scheduleState.byId[id]])
@@ -1569,11 +1616,13 @@ export class BoardEngine {
 
   /**
    * What a due timer does now (upstream schedules.ts `due`): nothing for one canceled, done, or
-   * stale; a cancel when its thread is gone; or the schedule to send as its creator.
+   * stale; a cancel when its thread is gone; or the schedule to send as its creator, as it is now
+   * (a copy, taken before the thread is read: an update from then on changes the one the board keeps).
    */
   async dueSend({ id, n, at }: { id: number; n: number; at: number }): Promise<{ skip: true } | { schedule: Schedule }> {
-    const schedule = this.scheduleState.byId[id]
-    if (!schedule || schedule.next !== at || schedule.sent !== n) return { skip: true }
+    const now = this.scheduleState.byId[id]
+    if (!now || now.next !== at || now.sent !== n) return { skip: true }
+    const schedule = { ...now }
     if (schedule.re !== null) {
       const root = await this.tables.message(schedule.re)
       if (!root || root.deleted) {
@@ -1584,13 +1633,14 @@ export class BoardEngine {
     return { schedule }
   }
 
-  /** A send that went out: recorded once, and the next one armed. */
-  fired(id: number, n: number, at: number, message: number) {
-    const schedule = this.scheduleState.byId[id]
-    if (!schedule || schedule.sent !== n) return
-    const next = nextSend(schedule, n, at, Date.now())
-    this.appendSchedules([{ type: 'schedule.fired', payload: { id, n, message, next } }])
-    if (next !== null) this.arm(`next-${id}-${n + 1}`, next, { kind: 'schedule.due', payload: { id, n: n + 1, at: next } })
+  /** A send that went out, of the schedule as `dueSend` read it: recorded once, and the next one armed, at the time an update in between gave it. */
+  fired(read: Schedule, n: number, at: number, message: number) {
+    const { id } = read
+    if (this.scheduleState.byId[id]?.sent !== n) return
+    const next = nextSend(read, n, at, Date.now())
+    this.appendSchedules([{ type: 'schedule.fired', payload: { id, n, message, next, ...(read.updated !== undefined ? { from: read.updated } : {}) } }])
+    const now = this.scheduleState.byId[id]!
+    this.armSend(`next-${id}-${now.sent}`, now)
   }
 
   /**
@@ -2355,8 +2405,7 @@ export class BoardEngine {
       for (const [key, state] of [['access', this.access], ['schemas', this.schemaState], ['schedules', this.scheduleState]] as const)
         this.storage.sql.exec('insert into bx_state (key, data) values (?, ?) on conflict (key) do update set data = excluded.data', key, JSON.stringify(state))
       await this.catchUp()
-      for (const schedule of Object.values(this.scheduleState.byId))
-        if (schedule.next !== null) this.arm(`import-${schedule.id}-${schedule.sent}`, schedule.next, { kind: 'schedule.due', payload: { id: schedule.id, n: schedule.sent, at: schedule.next } })
+      for (const schedule of Object.values(this.scheduleState.byId)) this.armSend(`import-${schedule.id}-${schedule.sent}`, schedule)
       return { events: events.length }
     })
   }
