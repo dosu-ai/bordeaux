@@ -2,6 +2,7 @@ import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
 import { defineConfig } from 'vitest/config'
 import { issuerAnswer } from './test/issuer.ts'
 import { hooksAnswer } from './test/hooks.ts'
+import { prebundle } from './test/prebundle.ts'
 
 export default defineConfig({
   plugins: [
@@ -31,5 +32,5 @@ export default defineConfig({
   ],
   // As a deployment's wrangler.config.ts aliases it (spec 06, Q7).
   resolve: { alias: { '@vercel/connect/chat': new URL('./src/sync/connect-chat.ts', import.meta.url).pathname } },
-  test: { include: ['test/*.test.ts'] },
+  test: { include: ['test/*.test.ts'], deps: prebundle },
 })
