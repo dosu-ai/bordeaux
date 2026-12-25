@@ -710,13 +710,16 @@ export function createTasks(options: {
     /** Extends a claim's lease from now. */
     async renew(identity: Identity, id: number, proof: Proof, lease: number | undefined): Promise<Protocol['renewTask']['output']> {
       await taskOf(identity.principal.access, id)
-      const made = { until: '' }
+      const made = { until: '', sooner: false }
       const root = await changeTask(identity, id, (found) => {
         fenced(found, proof)
         made.until = new Date(Date.now() + leaseOf(lease)).toISOString()
+        made.sooner = found.task.claim !== null && made.until < found.task.claim.until
         return [{ type: 'task.renewed', payload: { id, thread: found.thread, epoch: proof.epoch, until: made.until, by: identity.author } }]
       })
       await arm(id, proof.epoch, made.until)
+      // A claim that waits sleeps until the lease it saw runs out: it looks again for one that now ends before that.
+      if (made.sooner) options.changed.notify()
       return { task: await shown(identity, root), until: made.until }
     },
 
