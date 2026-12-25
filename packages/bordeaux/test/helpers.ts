@@ -1,4 +1,5 @@
-import { SELF } from 'cloudflare:test'
+import { env, runInDurableObject, SELF } from 'cloudflare:test'
+import { boardKey } from '../src/worker/backend.ts'
 
 export const BASE = 'https://board.test'
 
@@ -15,4 +16,26 @@ export async function api(token: string, method: string, path: string, body?: un
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   return { status: response.status, body: (await response.json()) as any }
+}
+
+/** How many times the default board goes to its storage while `run` runs: each is CPU and rows its owner is billed for. */
+export async function storageCalls(run: () => Promise<unknown>): Promise<number> {
+  const board = env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
+  let calls = 0
+  let restore = () => {}
+  await runInDurableObject(board, async (_instance, state) => {
+    const sql = Object.getPrototypeOf(state.storage.sql) as SqlStorage
+    const { exec } = sql
+    sql.exec = function (this: SqlStorage, ...args: Parameters<SqlStorage['exec']>) {
+      calls++
+      return exec.apply(this, args)
+    } as SqlStorage['exec']
+    restore = () => void (sql.exec = exec)
+  })
+  try {
+    await run()
+    return calls
+  } finally {
+    restore()
+  }
 }

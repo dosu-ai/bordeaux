@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SELF } from 'cloudflare:test'
-import { api, BASE, tokenFor } from './helpers.ts'
+import { api, BASE, storageCalls, tokenFor } from './helpers.ts'
 
 const sync = [{ key: 'acme-slack', platform: 'slack' }]
 const author = { id: 'acme-slack:user:U1', handle: 'ana', name: 'Ana', avatar: null, isBot: false }
@@ -14,6 +14,28 @@ describe('watchers matching', () => {
     const { message } = (await api(await tokenFor(81, 'other'), 'POST', '/messages', { channel: 'quiet', text: 'now' })).body
     const { matches } = (await api(token, 'GET', '/watchers/matches?wait=2')).body
     expect(matches.map((m: { event: { message?: { id: string } } }) => m.event.message?.id)).toEqual([message.id])
+  })
+
+  it('wakes a pull that waits for a match, or for one that failed to be due again, and leaves the board alone till then', async () => {
+    const token = await tokenFor(85, 'xan')
+    const pull = (wait: number) => api(token, 'GET', `/watchers/matches?wait=${wait}`)
+    await api(token, 'POST', '/watchers', { watch: { all: { tail: 'pulled' } } })
+    await pull(0)
+    const once = await storageCalls(() => pull(0))
+    expect(await storageCalls(async () => expect((await pull(3)).body.matches).toEqual([]))).toBeLessThanOrEqual(2 * once)
+
+    const waiting = pull(10)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const { message } = (await api(await tokenFor(86, 'yan'), 'POST', '/messages', { channel: 'pulled', text: 'now' })).body
+    const [first] = (await waiting).body.matches
+    expect(first).toMatchObject({ attempt: 0, event: { message: { id: message.id } } })
+
+    // It failed, so it's due again in a second: nothing is written then, and the pull still gets it.
+    await api(token, 'POST', `/watchers/matches/${first.id}/ack`, { lease: first.lease, error: 'try later' })
+    const acked = Date.now()
+    const [again] = (await pull(4)).body.matches
+    expect(again).toMatchObject({ id: first.id, attempt: 1 })
+    expect(Date.now() - acked).toBeLessThan(3500)
   })
 })
 
