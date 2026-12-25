@@ -1,8 +1,9 @@
 // Who a scheduled send posts as (spec 05, "Send-time check"). A schedule outlives the token that
 // made it, and that token's expiry was the last thing that said its creator is still on the team.
 // So once it has passed, the board asks again: GitHub for a member, the invitation for a guest.
-import { parseCan, type Access } from '@vercel/board/access'
+import { compileAccess, parseCan, type Access } from '@vercel/board/access'
 import type { Schedule } from '../engine/schedules.ts'
+import { canText } from '../upstream/server/access.ts'
 import { directory, githubIdOf } from './auth.ts'
 import { RECHECK_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
@@ -95,7 +96,9 @@ export async function scheduledCreator(
   if (removed !== null && (!guest || Date.parse(schedule.createdAt) <= removed)) return null
   const exp = principal.facts?.claims.exp
   if (!guest && typeof exp === 'number' && exp * 1000 <= Date.now() && !(await onTeam(env, team, id))) return null
-  const creator = lasting(principal)
+  // The invitation goes in its scope, not around the answer: the board asks again from the scope when a channel is renamed as the send lands.
+  const scope = guest ? canText(compileAccess(parseCan(guest.can)).narrow(parseCan(principal.scope!))) : principal.scope
+  const creator = { ...lasting(principal), ...(scope !== undefined ? { scope } : {}) }
   const access = await accessNow(creator)
-  return access && { ...creator, access: guest ? access.narrow(parseCan(guest.can)) : access }
+  return access && { ...creator, access }
 }

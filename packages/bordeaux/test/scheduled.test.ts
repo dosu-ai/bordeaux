@@ -1,6 +1,7 @@
 import { env, runDurableObjectAlarm } from 'cloudflare:test'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
+import { inFlight } from './config.ts'
 import { api, appKey, BASE, devToken, tokenFor, withSecrets } from './helpers.ts'
 
 // A schedule that comes due after the token it was made with has expired (spec 05, "Send-time
@@ -171,5 +172,31 @@ describe('a schedule due after its token expired', () => {
     const here = await tokenFor(907, 'ada', `${BASE}/b/expiry-guests`)
     expect((await api(here, 'GET', '/b/expiry-guests/schedules?all=true')).body.schedules).toMatchObject([{ state: 'done', sent: 1 }])
     expect(asked).toEqual([])
+  })
+  it("keeps a guest's to their invitation as it is now, also when the channel is renamed while it sends", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const board = '/b/expiry-renames'
+    await api(await tokenFor(907, 'ada'), 'POST', '/admin/boards', { name: 'expiry-renames' })
+    const owner = await devToken({ id: 909, login: 'hal', owner: true })
+    const here = await devToken({ id: 909, login: 'hal', owner: true, audience: `${BASE}${board}` })
+    const invite = async (can: string) => expect((await api(owner, 'POST', '/admin/guests?board=expiry-renames', { id: 913, login: 'kit', can })).status).toBeLessThan(300)
+    await api(here, 'POST', `${board}/grants`, { principals: [{ kind: 'user', userId: '909' }], can: { '*': 'all' } })
+    const root = (await api(here, 'POST', `${board}/messages`, { channel: 'old', text: 'here' })).body.message
+    await invite('*=read,post')
+    const guest = await devToken({ id: 913, login: 'kit', guest: 'expiry-renames' })
+    await api(guest, 'POST', `${board}/schedules`, { re: root.id, text: 'later', in: '2h' })
+    await invite('old=read,post')
+
+    let renamed = 0
+    vi.setSystemTime(T0 + 2 * HOUR)
+    // The clock moved past `here`'s expiry, so the owner signs in again.
+    const now = await devToken({ id: 909, login: 'hal', owner: true, audience: `${BASE}${board}` })
+    inFlight.run = async () => {
+      inFlight.run = undefined
+      renamed = (await api(now, 'POST', `${board}/channels/rename`, { from: 'old', to: 'new' })).status
+    }
+    await runDurableObjectAlarm(stub('expiry-renames'))
+    expect(renamed).toBe(200)
+    expect((await api(now, 'GET', `${board}/schedules?all=true`)).body.schedules).toMatchObject([{ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } }])
   })
 })
