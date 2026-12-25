@@ -1,7 +1,7 @@
-import { env, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test'
+import { env, runDurableObjectAlarm } from 'cloudflare:test'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
-import { api, appKey, BASE, tokenFor } from './helpers.ts'
+import { api, appKey, BASE, devToken, tokenFor, withSecrets } from './helpers.ts'
 
 // A schedule that comes due after the token it was made with has expired (spec 05, "Send-time
 // check"): it sends while its creator is still on the team, as GitHub tells the board's App.
@@ -53,20 +53,13 @@ afterEach(() => {
 
 /** Gives a board's Durable Object the App's secrets, as a deployment with them has, or takes them away. */
 const withApp = (installed: boolean, name: string | null = null) =>
-  runInDurableObject(stub(name), (instance) => {
-    const held = instance as unknown as { env: Record<string, unknown> }
-    held.env = { ...env, ...(installed ? { GITHUB_APP_ID: '1', GITHUB_INSTALLATION_ID: '7', GITHUB_PRIVATE_KEY: key } : {}) }
-  })
+  withSecrets(stub(name), installed ? { GITHUB_APP_ID: '1', GITHUB_INSTALLATION_ID: '7', GITHUB_PRIVATE_KEY: key } : {})
 
 /** Moves the clock to `ms` after the start and runs what the board has due. */
 const goTo = async (ms: number, name: string | null = null) => {
   vi.setSystemTime(T0 + ms)
   await runDurableObjectAlarm(stub(name))
 }
-
-/** A dev sign-in as an owner or a guest. */
-const devToken = async (who: Record<string, unknown>) =>
-  ((await (await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify(who) })).json()) as { access_token: string }).access_token
 
 /** A person's schedule, made with a token good for an hour, and how it stands whenever it's read. */
 async function scheduled(id: number, login: string, input: Record<string, unknown>) {

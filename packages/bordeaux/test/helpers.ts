@@ -3,10 +3,13 @@ import { boardKey } from '../src/worker/backend.ts'
 
 export const BASE = 'https://board.test'
 
-export async function tokenFor(id: number, login: string, audience?: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id, login, ...(audience ? { audience } : {}) }) })
+/** A dev sign-in as `who` (an owner, a guest, a member) to the board at `base`. */
+export async function devToken(who: Record<string, unknown>, base = BASE): Promise<string> {
+  const response = await SELF.fetch(`${base}/__dev/token`, { method: 'POST', body: JSON.stringify(who) })
   return ((await response.json()) as { access_token: string }).access_token
 }
+
+export const tokenFor = (id: number, login: string, audience?: string) => devToken({ id, login, ...(audience ? { audience } : {}) })
 
 /** A protocol request, as a client sends it. */
 export async function api(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -51,3 +54,7 @@ export async function appKey(): Promise<string> {
   const pkcs1 = pkcs8.slice(26)
   return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs1))}\n-----END RSA PRIVATE KEY-----`
 }
+
+/** Gives a board's Durable Object these secrets on top of the test's, as a deployment with them has, and only these. */
+export const withSecrets = (board: DurableObjectStub, secrets: Record<string, string>) =>
+  runInDurableObject(board, (instance) => void Object.assign(instance, { env: { ...env, ...secrets } }))

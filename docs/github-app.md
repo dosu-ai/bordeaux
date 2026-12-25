@@ -112,3 +112,4 @@ Run `npm run deploy`, then have them run `bdx login` again.
 | GitHub says the redirect URI doesn't match | The App's callback URL isn't this board's. | Set it to `<board URL>/inspect/callback`. |
 | `can't check you're still in its org without its GitHub App` | The App ID, Installation ID, or private key is missing. | Add all three secrets. |
 | A scheduled post is canceled as `revoked` | Its creator left the organization or can't post in the channel any more, or the board is missing one of those three secrets. | Add any missing secret, then schedule the post again. |
+| A scheduled post is overdue and still `pending` | GitHub isn't answering, or it refuses the App. | Run `bdx health` for the reason. Check the App's private key, and that it's installed with **Members: Read**. The post goes out within 5 minutes of the fix. |

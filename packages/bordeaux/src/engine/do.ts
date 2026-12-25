@@ -610,7 +610,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     } catch (error) {
       if (!(error instanceof Unanswered)) throw error
       // Not a try: a long outage would use them up, and leave a repeat that never sends again.
-      this.engine.noteFailure('(schedules)', `s${id}`, timer.attempt, error)
+      if (error.asked) this.engine.noteFailure('(schedules)', `s${id}`, timer.attempt, error)
       return this.engine.later(timer, Date.now() + 5 * 60_000)
     }
     // GitHub may have taken a while to answer: a schedule canceled meanwhile doesn't send.

@@ -61,9 +61,13 @@ There is no cron syntax.
    is still on the team (`worker/scheduled.ts`):
    - A member is looked up by GitHub user ID with the board's GitHub App, and a yes is kept for up
      to 12 hours, as a sign-in's renewal keeps it. Someone who left the org gets `revoked`.
+     On a hosted board, the org's login and installation come from the registry, not from the board's
+     last request.
    - A guest is checked against their invitation, as before ([11](11-guests.md)).
-   - When GitHub doesn't answer, the send waits 5 minutes and asks again, for as long as it takes.
-     It doesn't use up the send's 10 tries.
+   - GitHub gets 10 seconds to answer. When it doesn't, or refuses the App, the send waits 5 minutes
+     and asks again, for as long as it takes. It doesn't use up the send's 10 tries, `bdx health`
+     shows why it waits, and the team's other sends don't ask again for a minute.
+   - A schedule canceled while the board asks doesn't send.
    - A board with no GitHub App, or no org, can't ask. There the token's expiry still ends the
      schedule.
 4. **Sending** posts **through `board()` as the creator**, so middleware and mention

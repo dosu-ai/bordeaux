@@ -3,7 +3,7 @@
 // So once it has passed, the board asks again: GitHub for a member, the invitation for a guest.
 import { parseCan, type Access } from '@vercel/board/access'
 import type { Schedule } from '../engine/schedules.ts'
-import { directory } from './auth.ts'
+import { directory, githubIdOf } from './auth.ts'
 import { RECHECK_MS } from './broker.ts'
 import type { BordeauxEnv } from './env.ts'
 import { membershipOfId } from './github-app.ts'
@@ -14,7 +14,12 @@ import { hubOf, teamOfRecord, type Team } from './team.ts'
 type Creator = Schedule['as']['principal']
 
 /** Why a creator couldn't be checked: the send waits, rather than count as a try. */
-export class Unanswered extends Error {}
+export class Unanswered extends Error {
+  /** `asked` is false when the team's last check, moments ago, already got no answer. */
+  constructor(message: string, readonly asked: boolean) {
+    super(message)
+  }
+}
 
 /** How long GitHub gets to answer for one creator, and how long a team isn't asked about again after it doesn't: the board's other timers wait on this. */
 const ANSWER_MS = 10_000
@@ -38,7 +43,7 @@ async function onTeam(env: BordeauxEnv, team: Team, id: string): Promise<boolean
   const key = `${team.id} ${id}`
   if ((members.get(key) ?? 0) > Date.now()) return true
   const silent = quiet.get(team.id)
-  if (silent && silent.until > Date.now()) throw new Unanswered(silent.why)
+  if (silent && silent.until > Date.now()) throw new Unanswered(silent.why, false)
   try {
     // A hosted board keeps its team as its last request found it: the org may have a new login since.
     const hub = hubOf(env)
@@ -51,7 +56,7 @@ async function onTeam(env: BordeauxEnv, team: Team, id: string): Promise<boolean
   } catch (error) {
     const why = `couldn't check that a schedule's creator is still in the org: ${(error as Error).message}`
     quiet.set(team.id, { until: Date.now() + QUIET_MS, why })
-    throw new Unanswered(why)
+    throw new Unanswered(why, true)
   }
   members.set(key, Date.now() + RECHECK_MS)
   return true
@@ -81,7 +86,7 @@ export async function scheduledCreator(
   accessNow: (principal: Creator) => Promise<Access | null>,
 ): Promise<(Creator & { access: Access }) | null> {
   const { principal } = schedule.as
-  const id = /^bordeaux:user:(\d+)$/.exec(principal.id)?.[1]
+  const id = githubIdOf(principal.id)
   if (!id) {
     const access = await accessNow(principal)
     return access && { ...principal, access }
