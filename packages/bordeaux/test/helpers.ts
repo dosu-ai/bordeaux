@@ -3,10 +3,13 @@ import { boardKey } from '../src/worker/backend.ts'
 
 export const BASE = 'https://board.test'
 
-export async function tokenFor(id: number, login: string, audience?: string): Promise<string> {
-  const response = await SELF.fetch(`${BASE}/__dev/token`, { method: 'POST', body: JSON.stringify({ id, login, ...(audience ? { audience } : {}) }) })
+/** A dev sign-in as `who` (an owner, a guest, a member) to the board at `base`. */
+export async function devToken(who: Record<string, unknown>, base = BASE): Promise<string> {
+  const response = await SELF.fetch(`${base}/__dev/token`, { method: 'POST', body: JSON.stringify(who) })
   return ((await response.json()) as { access_token: string }).access_token
 }
+
+export const tokenFor = (id: number, login: string, audience?: string) => devToken({ id, login, ...(audience ? { audience } : {}) })
 
 /** A protocol request, as a client sends it. */
 export async function api(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -42,3 +45,16 @@ export async function storageCalls(run: () => Promise<unknown>): Promise<number>
     restore()
   }
 }
+
+/** An RSA key in PKCS#1, as GitHub hands out an App's. */
+export async function appKey(): Promise<string> {
+  const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
+  const pkcs8 = new Uint8Array((await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer)
+  // PKCS#8 wraps PKCS#1 after a fixed 26-byte header for a 2048-bit RSA key.
+  const pkcs1 = pkcs8.slice(26)
+  return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs1))}\n-----END RSA PRIVATE KEY-----`
+}
+
+/** Gives a board's Durable Object these secrets on top of the test's, as a deployment with them has, and only these. */
+export const withSecrets = (board: DurableObjectStub, secrets: Record<string, string>) =>
+  runInDurableObject(board, (instance) => void Object.assign(instance, { env: { ...env, ...secrets } }))

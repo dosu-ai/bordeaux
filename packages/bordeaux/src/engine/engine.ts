@@ -1633,6 +1633,11 @@ export class BoardEngine {
     return { schedule }
   }
 
+  /** Whether a schedule is done or canceled. */
+  ended(id: number): boolean {
+    return this.scheduleState.byId[id]?.next == null
+  }
+
   /** A send that went out, of the schedule as `dueSend` read it: recorded once, and the next one armed, at the time an update in between gave it. */
   fired(read: Schedule, n: number, at: number, message: number) {
     const { id } = read

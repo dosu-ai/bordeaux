@@ -110,16 +110,35 @@ export async function installationRepos(app: { id: string; key: string }, instal
   return seen
 }
 
-/** `login`'s membership of `org`, as the App sees it: active with a role, or null for none. */
-export async function membershipOf(env: BordeauxEnv, team: Team, org: string, login: string, send: Fetch = fetch): Promise<{ role: string } | null | 'unknown'> {
-  const app = appOf(env, team)
-  if (!app) return 'unknown'
-  const token = await installationToken(app, send)
-  const response = await send(`https://api.github.com/orgs/${encodeURIComponent(org)}/memberships/${encodeURIComponent(login)}`, {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' },
+/** What GitHub answers the App at `path`, or null for a 404. Anything else throws that it didn't say `what`. */
+async function askAsApp<T>(app: NonNullable<ReturnType<typeof appOf>>, path: string, what: string, send: Fetch): Promise<T | null> {
+  const response = await send(`https://api.github.com${path}`, {
+    headers: { authorization: `Bearer ${await installationToken(app, send)}`, accept: 'application/vnd.github+json', 'user-agent': 'bordeaux' },
   })
   if (response.status === 404) return null
-  if (!response.ok) throw new Error(`GitHub didn't say whether ${login} is in ${org}: ${response.status}`)
-  const found = (await response.json()) as { state?: string; role?: string }
-  return found.state === 'active' ? { role: found.role ?? 'member' } : null
+  if (!response.ok) throw new Error(`GitHub didn't say ${what}: ${response.status}`)
+  return (await response.json()) as T
+}
+
+/** `login`'s membership of `org`, as the App sees it: active, with a role and whose it is by GitHub user ID, or null for none. */
+export async function membershipOf(env: BordeauxEnv, team: Team, org: string, login: string, send: Fetch = fetch): Promise<{ role: string; id?: number } | null | 'unknown'> {
+  const app = appOf(env, team)
+  if (!app) return 'unknown'
+  const found = await askAsApp<{ state?: string; role?: string; user?: { id: number } | null }>(app, `/orgs/${encodeURIComponent(org)}/memberships/${encodeURIComponent(login)}`, `whether ${login} is in ${org}`, send)
+  return found?.state === 'active' ? { role: found.role ?? 'member', id: found.user?.id } : null
+}
+
+/**
+ * Whether the person with GitHub user ID `id` is in `org` now, as the App sees it: `membershipOf`
+ * for whatever their login is today, since a login can change, and can be someone else's later.
+ * Throws if it became someone else's between the two questions: asking again finds the new one.
+ */
+export async function membershipOfId(env: BordeauxEnv, team: Team, org: string, id: string, send: Fetch = fetch): ReturnType<typeof membershipOf> {
+  const app = appOf(env, team)
+  if (!app) return 'unknown'
+  const person = await askAsApp<{ login: string }>(app, `/user/${encodeURIComponent(id)}`, `who user ${id} is`, send)
+  if (!person) return null
+  const found = await membershipOf(env, team, org, person.login, send)
+  if (found !== null && found !== 'unknown' && found.id !== undefined && String(found.id) !== id) throw new Error(`GitHub's login for user ${id} changed while it was asked`)
+  return found
 }
