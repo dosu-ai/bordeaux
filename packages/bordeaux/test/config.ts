@@ -11,8 +11,8 @@ export const desk = fakePlatform('chat')
 // A platform thread's ID ends in its root's message ID, as Slack's do.
 const chat = ({ adapter }: typeof platform) => chatSdk({ adapter, isRoot: (thread, message) => thread.endsWith(`:${message}`) }, channels({ C1: 'support' }))
 
-/** What a test runs while a schedule's send is on its way: the middleware waits for it before the post lands. */
-export const inFlight: { run?: () => Promise<unknown> } = {}
+/** What a test runs while a schedule's send is on its way: the middleware waits for `run` before the post lands, and for `landed` after. */
+export const inFlight: { run?: () => Promise<unknown>; landed?: () => Promise<unknown> } = {}
 
 /** The deployment config the tests run with: middleware that holds a schedule's send for `inFlight`, a watcher that answers anything posted in `ops`, `support` synced with the platform's C1, and Slack from secrets. */
 export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
@@ -20,6 +20,7 @@ export const testConfig = (env: BordeauxEnv): BordeauxConfig => ({
     async ({ source, next }) => {
       if (source.kind === 'schedule') await inFlight.run?.()
       await next()
+      if (source.kind === 'schedule') await inFlight.landed?.()
     },
   ],
   // A credential for hooks.test's private paths, and only on wakes from the default board.

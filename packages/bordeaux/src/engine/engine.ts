@@ -49,6 +49,11 @@ export type Timer =
   | { name: string; dueAt: number; kind: 'run'; payload: Record<string, never>; attempt: number }
   | { name: string; dueAt: number; kind: 'deliver'; payload: Record<string, never>; attempt: number }
 
+/** How many times a timer is tried, counting a try the board was interrupted in. */
+const TIMER_TRIES = 10
+const retryName = (timer: Timer) => `${timer.name}#${timer.attempt + 1}`
+const retryAt = (timer: Timer) => Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000)
+
 const scheduleNotFound = (id: number | string) => () => notFound(`schedule not found: s${id}`, 'schedule_not_found')
 
 /** The schedule an ID names: `s12` (upstream a2.ts `scheduleAt`). */
@@ -607,7 +612,7 @@ export class BoardEngine {
   /**
    * How the board's bookkeeping stands, for an operator: each queue with work in it, what the
    * queues gave up on, the latest failure, and its timers. A timer past due by more than a
-   * minute means the alarm isn't running it.
+   * minute, but for those the alarm has in hand, means the alarm isn't running it.
    */
   health(now = Date.now()): Health {
     const queues = this.storage.sql
@@ -619,7 +624,7 @@ export class BoardEngine {
         return [{ owner: row.owner, pending: items.length, leased: items.filter((item) => item.lease !== null && item.lease.until > now).length, retrying: items.filter((item) => item.attempts > 0).length }]
       })
     const [dead] = this.storage.sql.exec<{ count: number; at: number | null }>('select count(*) as count, max(at) as at from bx_dead').toArray()
-    const [timers] = this.storage.sql.exec<{ count: number; next: number | null; late: number }>('select count(*) as count, min(due_at) as next, sum(case when due_at < ? then 1 else 0 end) as late from bx_timers', now - 60_000).toArray()
+    const [timers] = this.storage.sql.exec<{ count: number; next: number | null; late: number }>('select count(*) as count, min(due_at) as next, sum(case when due_at < ? and name not in (select value from json_each(?)) then 1 else 0 end) as late from bx_timers', now - 60_000, JSON.stringify(this.running)).toArray()
     const latest = this.failures()[0]
     return {
       queues,
@@ -1462,6 +1467,9 @@ export class BoardEngine {
     }
   }
 
+  /** What the alarm running now has in hand, by name: `health` doesn't call it late. */
+  private running: string[] = []
+
   /** Arms a timer, once for its name, and sets the alarm to the earliest. */
   private arm(name: string, dueAt: number, what: Pick<Timer, 'kind' | 'payload'>, attempt = 1) {
     this.storage.sql.exec('insert or ignore into bx_timers (name, due_at, kind, payload, attempt) values (?, ?, ?, ?, ?)', name, dueAt, what.kind, JSON.stringify(what.payload), attempt)
@@ -1480,11 +1488,40 @@ export class BoardEngine {
     else await this.storage.setAlarm(Number(row.due))
   }
 
-  /** The timers due by `now`, taken off the table: the alarm runs each. */
-  takeDue(now: number): Timer[] {
+  /** The timers due by `now`, still on the table: the alarm starts each as it comes to it. */
+  dueTimers(now: number): Timer[] {
     const rows = this.storage.sql.exec<{ name: string; due_at: number; kind: string; payload: string; attempt: number }>('select * from bx_timers where due_at <= ? order by due_at', now).toArray()
-    for (const row of rows) this.storage.sql.exec('delete from bx_timers where name = ?', row.name)
-    return rows.map((row) => ({ name: row.name, dueAt: Number(row.due_at), kind: row.kind, payload: JSON.parse(row.payload), attempt: Number(row.attempt) }) as Timer)
+    const timers = rows.map((row) => ({ name: row.name, dueAt: Number(row.due_at), kind: row.kind, payload: JSON.parse(row.payload), attempt: Number(row.attempt) }) as Timer)
+    this.running = timers.flatMap((timer) => [timer.name, retryName(timer)])
+    return timers
+  }
+
+  /**
+   * Swaps a due timer for its next try, in one write, before it runs: a board that's interrupted
+   * while it runs tries it again, and an interruption counts as a try. Its own name is free from
+   * here, so what's armed under it meanwhile isn't lost. False when there's nothing to run: it's
+   * out of tries, or an earlier delivery took it, since one pass sends all that's due.
+   */
+  startTimer(timer: Timer): boolean {
+    const taken = this.storage.sql.exec("delete from bx_timers where name = ? or (? = 'deliver' and kind = 'deliver' and due_at <= ?) returning name", timer.name, timer.kind, Date.now()).toArray()
+    if (!taken.some((row) => row.name === timer.name)) return false
+    if (timer.attempt > TIMER_TRIES) {
+      this.gaveUp(timer)
+      return false
+    }
+    this.arm(retryName(timer), retryAt(timer), timer, timer.attempt + 1)
+    return true
+  }
+
+  /** A started timer whose work is done, or put off with `later`: it isn't tried again. */
+  endTimer(timer: Timer) {
+    this.storage.sql.exec('delete from bx_timers where name = ?', retryName(timer))
+  }
+
+  /** The alarm ran all it had due: sets the next. */
+  async alarmDone() {
+    this.running = []
+    await this.rearm()
   }
 
   /** A timer put off until `at`, not failed: its tries don't count up. */
@@ -1502,13 +1539,15 @@ export class BoardEngine {
     return this.files.bytes()
   }
 
-  /** A timer that failed, armed again a little later, up to 10 tries (as A2 retries a consumer). */
-  retry(timer: Timer) {
-    if (timer.attempt >= 10) {
-      console.error(`[bordeaux] gave up on ${timer.name} after ${timer.attempt} tries`)
-      return
-    }
-    this.arm(`${timer.name}#${timer.attempt + 1}`, Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000), timer, timer.attempt + 1)
+  /** A started timer that failed: its next try waits from now, up to 10 tries (as A2 retries a consumer). */
+  failTimer(timer: Timer) {
+    this.endTimer(timer)
+    if (timer.attempt >= TIMER_TRIES) this.gaveUp(timer)
+    else this.arm(retryName(timer), retryAt(timer), timer, timer.attempt + 1)
+  }
+
+  private gaveUp(timer: Timer) {
+    console.error(`[bordeaux] gave up on ${timer.name} after ${TIMER_TRIES} tries`)
   }
 
   async schedule(caller: Caller, parsed: In<'schedule'>): Promise<Out<'schedule'>> {

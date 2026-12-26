@@ -1,4 +1,4 @@
-import { env, runDurableObjectAlarm } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardKey } from '../src/worker/backend.ts'
 import { inFlight } from './config.ts'
@@ -198,5 +198,57 @@ describe('a schedule due after its token expired', () => {
     await runDurableObjectAlarm(stub('expiry-renames'))
     expect(renamed).toBe(200)
     expect((await api(now, 'GET', `${board}/schedules?all=true`)).body.schedules).toMatchObject([{ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } }])
+  })
+})
+
+describe('a send the board is interrupted in', () => {
+  /** Resets the board's Durable Object where it stands, as a crash or a host going away does. */
+  const interrupt = () => runInDurableObject(stub(), (_, state) => state.abort('interrupted')).catch(() => {})
+  afterEach(() => {
+    inFlight.run = undefined
+    inFlight.landed = undefined
+  })
+
+  for (const [when, hook] of [['before its post lands', 'run'], ['after its post lands', 'landed']] as const)
+    it(`goes out once, and the schedule goes on: ${when}`, async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const id = hook === 'run' ? 920 : 921
+      const now = await scheduled(id, 'lou', { every: '10m' })
+      // Another post, due with it: the interruption doesn't take that one either.
+      const other = await scheduled(id + 10, 'mo', { in: '10m' })
+      let interrupted = 0
+      inFlight[hook] = async () => {
+        inFlight[hook] = undefined
+        interrupted++
+        await interrupt()
+        // The instance is gone: nothing after this runs.
+        await new Promise(() => {})
+      }
+      await goTo(HOUR / 6).catch(() => {})
+      expect(interrupted).toBe(1)
+      expect(await now()).toMatchObject({ state: 'pending', sent: 0 })
+
+      await goTo(HOUR / 6 + 5000)
+      expect(await now()).toMatchObject({ state: 'pending', sent: 1 })
+      expect(await other()).toMatchObject({ state: 'done', sent: 1 })
+      await goTo(HOUR / 3 + 5000)
+      expect(await now()).toMatchObject({ state: 'pending', sent: 2 })
+      const { threads } = (await api(await tokenFor(id, 'lou'), 'GET', `/threads?channel=expiry-${id}`)).body
+      expect(threads).toHaveLength(2)
+    })
+
+  it('is given up on after 10 tries, so one that keeps interrupting the board stops', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const now = await scheduled(922, 'nic', { in: '10m' })
+    let tries = 0
+    inFlight.run = async () => {
+      tries++
+      await interrupt()
+      await new Promise(() => {})
+    }
+    // Each try waits twice as long as the last, and all of them come before the token expires.
+    for (let at = 0; at <= 10; at++) await goTo(HOUR / 6 + 2000 * 2 ** at).catch(() => {})
+    expect(tries).toBe(10)
+    expect(await now()).toMatchObject({ state: 'pending', sent: 0 })
   })
 })

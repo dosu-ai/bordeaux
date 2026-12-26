@@ -68,7 +68,7 @@ directly.
 | `tasks_needs(need, task)` | **Δ** dependents index |
 | `queue(queue, thread, match_id, attempts, lease_id, lease_until, retry_at, payload)` | watcher, `@sync`, and `@inbox:*` queues |
 | `inbox(key, channel, id, received_at, event, raw)` | raw platform events, with retention |
-| `timers(id PK, due_at, kind, payload)` | every pending timer. The alarm is set to `min(due_at)`. |
+| `timers(id PK, due_at, kind, payload)` | every pending timer, and the next try of the one that's running. The alarm is set to `min(due_at)`. |
 | `consumer_positions(consumer, lane, idx)` | consumer cursors per lane |
 | `dead_letters(consumer, lane, idx, error, at)` | |
 
@@ -99,7 +99,7 @@ reads from `consumer_positions` and processes each lane in order:
 | `board-watchers` (matching) | **In the DO.** It evaluates tails against the event before and after it changed, then appends `watch.matched` to the queues. Access for registered watchers is the stored principal's compiled access, refreshed whenever grants change (the access fold is local to the DO). |
 | `board-watch` (config watcher `run`) | **As built: in the DO.** Config watchers and the board's own sync queue under one registrant, `@board`, beside registered ones (`bx_queues`). A write that matches arms a `run` timer; the DO's alarm leases from `@board` and runs each item through the board's own `board()` built in the DO (`binding.run`), then acks. No self service binding: the same pattern as schedule sends. Each run gets a minute; a failure is retried with backoff, up to 10 tries. |
 | `board-sync` (outbound) and `board-inbox` (inbound) | **As built: in the DO**, by the same path. `@sync` matches for the board's own sync, and its platform events (`inboxPush` from the webhook route, queued as `@inbox:<key>`), run through `binding.run` and `binding.receive`; writes come back to the DO over RPC (`syncImport`, `syncReceipt`). Sync elsewhere is unchanged: its registrant pulls and acks over HTTP. |
-| `board-schedule-sends` | **As built:** the DO keeps its timers in `bx_timers` and its alarm at the earliest. A due send builds the board's own `board()` in the DO (the same code the Worker runs, middleware included), checks the creator is still on the team once their token has expired ([05](05-schedules-tasks.md#schedules)), asks its policy for the creator's access now (`binding.accessNow`), and posts through `binding.handle(creator)`; that post comes back into the same DO over RPC. No self service binding is needed. The send's derived ID makes a retry return the message already posted; a send that fails is tried again with backoff, up to 10 times. |
+| `board-schedule-sends` | **As built:** the DO keeps its timers in `bx_timers` and its alarm at the earliest. A due send builds the board's own `board()` in the DO (the same code the Worker runs, middleware included), checks the creator is still on the team once their token has expired ([05](05-schedules-tasks.md#schedules)), asks its policy for the creator's access now (`binding.accessNow`), and posts through `binding.handle(creator)`; that post comes back into the same DO over RPC. No self service binding is needed. The send's derived ID makes a retry return the message already posted; a send that fails is tried again with backoff, up to 10 times. The alarm swaps each due timer for its next try before it runs it, and drops that try once the work is done, so a timer whose run is interrupted runs again. |
 | `board-leases` | **In the DO**, on an alarm: writes `task.expired`. As built: leases share `bx_timers` with schedule sends. `src/engine/tasks.ts` is upstream's tasks.ts line for line but for its lease timer and its conditional appends, which run in the DO's write lock (`src/engine/writes.ts`). |
 | wake dispatch | The DO sends to Queue `bordeaux-wake` ([below](#wake-ups)) |
 
@@ -303,7 +303,7 @@ so looking never reloads a board.
   **As built:** `GET /admin/health[?board=<name>]` and `bdx health` report each queue with work
   in it (pending, leased, and retrying items per registrant, the board's own as `@board`), the
   dead-letter count and the latest one, the latest failure, and the timers, with how many are
-  more than a minute past due (the alarm isn't running them). Matching runs inside each write,
+  more than a minute past due (the alarm isn't running them; those it has in hand don't count). Matching runs inside each write,
   so there's no consumer position to lag. On a self-hosted board it also readies each of that board's
   providers, as upstream does on first use, and says whether it reached its platform. A cron
   (every 15 minutes in the template) checks the default board and logs failures. With

@@ -82,7 +82,8 @@ There is no cron syntax.
    arms these timers again when a deployment takes over; bordeaux has no takeover, as below.
 
 **Δ** bordeaux runs timers on Durable Object alarms, so pending sends survive restarts and
-deploys. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on
+deploys. A board interrupted while it sends tries that send again within seconds, and an
+interruption counts as one of its 10 tries. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on
 its first request after a restart, since 0.57.1; another `local()` loses them. Vercel's board
 keeps them.
 
