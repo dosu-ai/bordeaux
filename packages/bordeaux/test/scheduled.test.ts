@@ -202,8 +202,11 @@ describe('a schedule due after its token expired', () => {
 })
 
 describe('a send the board is interrupted in', () => {
-  /** Resets the board's Durable Object where it stands, as a crash or a host going away does. */
-  const interrupt = () => runInDurableObject(stub(), (_, state) => state.abort('interrupted')).catch(() => {})
+  /** Resets the board's Durable Object where it stands, as a crash or a host going away does: nothing after it runs. */
+  const interrupt = async () => {
+    await runInDurableObject(stub(), (_, state) => state.abort('interrupted')).catch(() => {})
+    await new Promise(() => {})
+  }
   afterEach(() => {
     inFlight.run = undefined
     inFlight.landed = undefined
@@ -221,8 +224,6 @@ describe('a send the board is interrupted in', () => {
         inFlight[hook] = undefined
         interrupted++
         await interrupt()
-        // The instance is gone: nothing after this runs.
-        await new Promise(() => {})
       }
       await goTo(HOUR / 6).catch(() => {})
       expect(interrupted).toBe(1)
@@ -244,11 +245,13 @@ describe('a send the board is interrupted in', () => {
     inFlight.run = async () => {
       tries++
       await interrupt()
-      await new Promise(() => {})
     }
     // Each try waits twice as long as the last, and all of them come before the token expires.
     for (let at = 0; at <= 10; at++) await goTo(HOUR / 6 + 2000 * 2 ** at).catch(() => {})
     expect(tries).toBe(10)
     expect(await now()).toMatchObject({ state: 'pending', sent: 0 })
+    // An operator sees it.
+    const owner = await devToken({ id: 909, login: 'hal', owner: true })
+    expect((await api(owner, 'GET', '/admin/health')).body.failures.latest).toMatchObject({ queue: '(schedules)', error: 'gave up after 10 tries' })
   })
 })

@@ -528,8 +528,9 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const { team, name } = this.boardRef()
     if (!team) return
     const subscriptions = this.engine.subscriptions
+    // One pass sends all that's due, so the timers that came due with it find nothing to do.
+    if ((subscriptions.nextDue() ?? Infinity) > Date.now()) return this.engine.armDeliveries()
     // A hosted team past its rate sends later, as its wakes do: before anything is held for sending.
-    if (subscriptions.nextDue() === null) return
     if (await this.throttled(team)) {
       this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
       return

@@ -303,7 +303,8 @@ so looking never reloads a board.
   **As built:** `GET /admin/health[?board=<name>]` and `bdx health` report each queue with work
   in it (pending, leased, and retrying items per registrant, the board's own as `@board`), the
   dead-letter count and the latest one, the latest failure, and the timers, with how many are
-  more than a minute past due (the alarm isn't running them; those it has in hand don't count). Matching runs inside each write,
+  more than a minute past due (the alarm isn't running them; none counts while it's at work). A timer that's out of
+  tries is noted as a failure. Matching runs inside each write,
   so there's no consumer position to lag. On a self-hosted board it also readies each of that board's
   providers, as upstream does on first use, and says whether it reached its platform. A cron
   (every 15 minutes in the template) checks the default board and logs failures. With
