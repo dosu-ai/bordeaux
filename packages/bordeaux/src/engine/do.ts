@@ -207,36 +207,34 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     return this.active.ok
   }
 
-  /** Runs every timer that's due: a schedule's send (spec 05). A send that fails is tried again later. */
+  /** Runs every timer that's due: a schedule's send (spec 05). One that fails, or is interrupted, is tried again later. */
   override async alarm() {
     return this.reloader.spell(() => this.alarmed())
   }
 
   private async alarmed() {
     await this.engine.ready
-    let delivered = false
-    for (const timer of this.engine.takeDue(Date.now())) {
+    for (const timer of this.engine.dueTimers(Date.now())) {
+      if (!this.engine.startTimer(timer)) continue
       try {
-        // A task's lease running out sends nothing; what would wait until the team is back.
-        if (timer.kind !== 'lease.due' && !(await this.teamActive())) {
-          this.engine.later(timer, Date.now() + 5 * 60_000)
-          continue
-        }
-        if (timer.kind === 'lease.due') await this.engine.leaseDue(timer.payload, timer.name)
-        else if (timer.kind === 'wake') await this.wake(timer)
-        else if (timer.kind === 'run') await this.runOwn(timer)
-        else if (timer.kind === 'deliver') {
-          // One pass sends all that's due, however many timers came due with it.
-          if (!delivered) await this.deliverEvents()
-          delivered = true
-        }
-        else await this.send(timer)
+        await this.runTimer(timer)
+        this.engine.endTimer(timer)
       } catch (error) {
         console.error(`[bordeaux] ${timer.name} failed:`, (error as Error).message)
-        this.engine.retry(timer)
+        this.engine.failTimer(timer)
       }
     }
-    await this.engine.rearm()
+    await this.engine.alarmDone()
+  }
+
+  private async runTimer(timer: Timer): Promise<void> {
+    // A task's lease running out sends nothing; what would wait until the team is back.
+    if (timer.kind !== 'lease.due' && !(await this.teamActive())) return this.engine.later(timer, Date.now() + 5 * 60_000)
+    if (timer.kind === 'lease.due') return this.engine.leaseDue(timer.payload, timer.name)
+    if (timer.kind === 'wake') return this.wake(timer)
+    if (timer.kind === 'run') return this.runOwn(timer)
+    if (timer.kind === 'deliver') return this.deliverEvents()
+    return this.send(timer)
   }
 
   /**
@@ -530,8 +528,9 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const { team, name } = this.boardRef()
     if (!team) return
     const subscriptions = this.engine.subscriptions
+    // One pass sends all that's due, so the timers that came due with it find nothing to do.
+    if ((subscriptions.nextDue() ?? Infinity) > Date.now()) return this.engine.armDeliveries()
     // A hosted team past its rate sends later, as its wakes do: before anything is held for sending.
-    if (subscriptions.nextDue() === null) return
     if (await this.throttled(team)) {
       this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
       return
@@ -595,7 +594,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   private async send(timer: Extract<Timer, { kind: 'schedule.due' }>) {
     const { id, n, at } = timer.payload
     // A timer that fires this early just waits again.
-    if (Date.now() < at - 1000) return this.engine.retry({ ...timer, attempt: 0 })
+    if (Date.now() < at - 1000) return this.engine.later(timer, at)
     const due = await this.engine.dueSend(timer.payload)
     if ('skip' in due) return
     const { schedule } = due

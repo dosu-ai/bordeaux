@@ -49,6 +49,11 @@ export type Timer =
   | { name: string; dueAt: number; kind: 'run'; payload: Record<string, never>; attempt: number }
   | { name: string; dueAt: number; kind: 'deliver'; payload: Record<string, never>; attempt: number }
 
+/** How many times a timer is tried, counting a try the board was interrupted in. */
+const TIMER_TRIES = 10
+const retryName = (timer: Timer) => `${timer.name}#${timer.attempt + 1}`
+const retryAt = (timer: Timer) => Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000)
+
 const scheduleNotFound = (id: number | string) => () => notFound(`schedule not found: s${id}`, 'schedule_not_found')
 
 /** The schedule an ID names: `s12` (upstream a2.ts `scheduleAt`). */
@@ -607,7 +612,7 @@ export class BoardEngine {
   /**
    * How the board's bookkeeping stands, for an operator: each queue with work in it, what the
    * queues gave up on, the latest failure, and its timers. A timer past due by more than a
-   * minute means the alarm isn't running it.
+   * minute, when the alarm isn't at work on them, means it isn't running it.
    */
   health(now = Date.now()): Health {
     const queues = this.storage.sql
@@ -625,7 +630,7 @@ export class BoardEngine {
       queues,
       dead: { count: Number(dead?.count ?? 0), latest: dead?.at ? new Date(Number(dead.at)).toISOString() : null },
       failures: { kept: this.failures().length, latest: latest ? { at: latest.at, queue: latest.queue, error: latest.error } : null },
-      timers: { count: Number(timers?.count ?? 0), next: timers?.next ? new Date(Number(timers.next)).toISOString() : null, late: Number(timers?.late ?? 0) },
+      timers: { count: Number(timers?.count ?? 0), next: timers?.next ? new Date(Number(timers.next)).toISOString() : null, late: this.alarmRunning ? 0 : Number(timers?.late ?? 0) },
     }
   }
 
@@ -1462,6 +1467,9 @@ export class BoardEngine {
     }
   }
 
+  /** Whether the alarm is running what's due: `health` calls no timer late meanwhile. */
+  private alarmRunning = false
+
   /** Arms a timer, once for its name, and sets the alarm to the earliest. */
   private arm(name: string, dueAt: number, what: Pick<Timer, 'kind' | 'payload'>, attempt = 1) {
     this.storage.sql.exec('insert or ignore into bx_timers (name, due_at, kind, payload, attempt) values (?, ?, ?, ?, ?)', name, dueAt, what.kind, JSON.stringify(what.payload), attempt)
@@ -1480,11 +1488,39 @@ export class BoardEngine {
     else await this.storage.setAlarm(Number(row.due))
   }
 
-  /** The timers due by `now`, taken off the table: the alarm runs each. */
-  takeDue(now: number): Timer[] {
+  /** The timers due by `now`, still on the table: the alarm starts each as it comes to it. */
+  dueTimers(now: number): Timer[] {
     const rows = this.storage.sql.exec<{ name: string; due_at: number; kind: string; payload: string; attempt: number }>('select * from bx_timers where due_at <= ? order by due_at', now).toArray()
-    for (const row of rows) this.storage.sql.exec('delete from bx_timers where name = ?', row.name)
+    this.alarmRunning = true
     return rows.map((row) => ({ name: row.name, dueAt: Number(row.due_at), kind: row.kind, payload: JSON.parse(row.payload), attempt: Number(row.attempt) }) as Timer)
+  }
+
+  /**
+   * Swaps a due timer for its next try, in one write, before it runs: a board that's interrupted
+   * while it runs tries it again, and an interruption counts as a try. Its own name is free from
+   * here, so what's armed under it meanwhile isn't lost. False when there's nothing to run: it's
+   * out of tries, or it was a try of one that has since run again and finished.
+   */
+  startTimer(timer: Timer): boolean {
+    const taken = this.storage.sql.exec('delete from bx_timers where name = ? returning name', timer.name).toArray()
+    if (taken.length === 0) return false
+    if (timer.attempt > TIMER_TRIES) {
+      this.gaveUp(timer)
+      return false
+    }
+    this.arm(retryName(timer), retryAt(timer), timer, timer.attempt + 1)
+    return true
+  }
+
+  /** A started timer whose work is done, or put off with `later`: it isn't tried again. */
+  endTimer(timer: Timer) {
+    this.storage.sql.exec('delete from bx_timers where name = ?', retryName(timer))
+  }
+
+  /** The alarm ran all it had due: sets the next. */
+  async alarmDone() {
+    this.alarmRunning = false
+    await this.rearm()
   }
 
   /** A timer put off until `at`, not failed: its tries don't count up. */
@@ -1502,13 +1538,21 @@ export class BoardEngine {
     return this.files.bytes()
   }
 
-  /** A timer that failed, armed again a little later, up to 10 tries (as A2 retries a consumer). */
-  retry(timer: Timer) {
-    if (timer.attempt >= 10) {
-      console.error(`[bordeaux] gave up on ${timer.name} after ${timer.attempt} tries`)
+  /** A started timer that failed: its next try waits from now, up to 10 tries (as A2 retries a consumer). */
+  failTimer(timer: Timer) {
+    if (timer.attempt < TIMER_TRIES) {
+      this.storage.sql.exec('update bx_timers set due_at = ? where name = ?', retryAt(timer), retryName(timer))
       return
     }
-    this.arm(`${timer.name}#${timer.attempt + 1}`, Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000), timer, timer.attempt + 1)
+    this.endTimer(timer)
+    this.gaveUp(timer)
+  }
+
+  /** Says a timer won't be tried again, where an operator looks (`bdx health`). */
+  private gaveUp(timer: Timer) {
+    console.error(`[bordeaux] gave up on ${timer.name} after ${TIMER_TRIES} tries`)
+    const [queue, id] = timer.kind === 'schedule.due' ? ['(schedules)', `s${timer.payload.id}`] : ['(timers)', timer.name]
+    this.noteFailure(queue, id, TIMER_TRIES, new Error(`gave up after ${TIMER_TRIES} tries`))
   }
 
   async schedule(caller: Caller, parsed: In<'schedule'>): Promise<Out<'schedule'>> {
