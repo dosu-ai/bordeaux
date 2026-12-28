@@ -4,7 +4,7 @@
 // and it holds the client's signing secret, which `bdx export` must never carry.
 import type { BoardEvent } from '../upstream/contract/events.ts'
 import { pathNow, type ActorsState, type ChannelsState } from '../upstream/contract/folds.ts'
-import { ref } from '../upstream/server/feed.ts'
+import { indexOf, ref } from '../upstream/server/feed.ts'
 import { randomHex } from '../worker/web.ts'
 
 /** A post, a thread's root or a reply (Vercel's name for it). */
@@ -236,7 +236,11 @@ export class Subscriptions {
     return Number(this.sql.exec<{ n: number }>('select count(*) as n from bx_subscriptions where principal = ? and refresh_before > ?', principal, now).one().n)
   }
 
-  /** Keeps a subscription, or renews it: a new secret replaces the old, which still signs a while. */
+  /**
+   * Keeps a subscription, or renews it: a new secret replaces the old, which still signs a while.
+   * The ID stands for the filter, so a renewal writes the same one, except over a claim's that a
+   * board still running the code from before claims kept as one for posts.
+   */
   keep(input: SubscribeInput, root: number | undefined, refreshBefore: number, now: number) {
     const { thread: _thread, ...rest } = input.filter
     const filter: Stored = { ...(input.event === CLAIMED ? { event: CLAIMED } : {}), ...rest, ...(root !== undefined ? { root } : {}) }
@@ -245,7 +249,7 @@ export class Subscriptions {
        on conflict (id) do update set
          old_secret = case when bx_subscriptions.secret = excluded.secret then bx_subscriptions.old_secret else bx_subscriptions.secret end,
          old_until = case when bx_subscriptions.secret = excluded.secret then bx_subscriptions.old_until else ? end,
-         secret = excluded.secret, handle = excluded.handle, refresh_before = excluded.refresh_before`,
+         filter = excluded.filter, secret = excluded.secret, handle = excluded.handle, refresh_before = excluded.refresh_before`,
       input.id,
       input.principal,
       input.handle,
@@ -273,6 +277,20 @@ export class Subscriptions {
     this.held = this.count()
   }
 
+  /** The channel a task is in now, by the path its root was posted under: a claim names none. */
+  private taskChannel(id: number): string | null {
+    const root = this.lookups.root(id)
+    return root?.type === 'message.posted' ? pathNow(this.lookups.channels(), (root as BoardEvent<'message.posted'>).payload.channel, root.index) : null
+  }
+
+  /** A delivery as it's sent now: a claim's says where its task is by then, which a rename may have moved while it waited. */
+  current(due: Due): Due {
+    const id = due.body.name === CLAIMED ? indexOf(String(due.body.data.message_id)) : null
+    const channel = id === null ? null : this.taskChannel(id)
+    if (channel === null || channel === due.channel) return due
+    return { ...due, channel, body: { ...due.body, data: { ...due.body.data, channel_id: channel, channel_name: channel } } }
+  }
+
   /** A log event as subscriptions match it: null for one that's no event of theirs. */
   private subject(event: BoardEvent): Subject | null {
     if (event.type === 'message.posted') {
@@ -281,11 +299,9 @@ export class Subscriptions {
     }
     if (event.type !== 'task.claimed') return null
     const claim = event as BoardEvent<'task.claimed'>
-    // A claim names no channel: it's where its task is now, by the path its root was posted under.
-    const root = this.lookups.root(claim.payload.id)
-    if (root?.type !== 'message.posted') return null
-    const channel = pathNow(this.lookups.channels(), (root as BoardEvent<'message.posted'>).payload.channel, root.index)
-    return { event: CLAIMED, channel, re: null, index: root.index, body: () => claimPointer(claim, channel, this.lookups.actors()) }
+    const channel = this.taskChannel(claim.payload.id)
+    if (channel === null) return null
+    return { event: CLAIMED, channel, re: null, index: claim.payload.id, body: () => claimPointer(claim, channel, this.lookups.actors()) }
   }
 
   /** Queues, for each live subscription `only` names (all when it names none), the posts and claims among `events` it wants. */

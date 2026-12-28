@@ -569,8 +569,9 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   }
 
   /** Sends one delivery, or drops it when its subscriber can't read its channel now: whether the endpoint failed it. */
-  private async deliverOne(item: Due, access: Access, where: { team: string; board: string | null }): Promise<boolean> {
+  private async deliverOne(queued: Due, access: Access, where: { team: string; board: string | null }): Promise<boolean> {
     const subscriptions = this.engine.subscriptions
+    const item = subscriptions.current(queued)
     if (!access.readable(item.channel)) {
       subscriptions.drop(item.id)
       return true

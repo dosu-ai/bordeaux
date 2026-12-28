@@ -368,8 +368,10 @@ event for it.
   posted anything, so no message a reader has may say who that ID is. It never carries the task's
   text, or the claim's token or its hash.
 - **Which channel:** a claim names none in the log, so the board reads the task's root and follows
-  its channel's renames. The filter and the subscriber's access both go by where the task is now.
-  That read is only made on a board where someone is subscribed to claims.
+  its channel's renames. The filter goes by where the task is when it's claimed. The subscriber's
+  access, and the channel a delivery names, go by where it is when that delivery is sent, so a
+  rename while one waits to be tried again moves it too. The root is only read on a board where
+  someone is subscribed to claims.
 - **Which subscription:** the event is part of the subscription's key, so a client may hold one for
   posts and one for claims at one URL. A subscription kept before there were two is for posts, and
   its ID is unchanged.

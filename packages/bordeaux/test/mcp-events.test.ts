@@ -1,4 +1,4 @@
-import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test'
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { directory, personId } from '../src/worker/auth.ts'
 import { boardKey } from '../src/worker/backend.ts'
@@ -343,5 +343,51 @@ describe('MCP Events (spec 10, "Events")', () => {
     await quiet('evmove')
     for (const path of ['/ok/move-new', '/ok/move-all']) expect(events(await received(path)).map((event) => [event.data.message_id, event.data.channel_name])).toEqual([[moved.id, 'new']])
     expect(events(await received('/ok/move-old'))).toEqual([])
+  })
+
+  it('says where a claimed task is by the time it’s sent, when its channel was renamed while it waited', async () => {
+    const owner = await tokenFor(1113, 'ev-mover')
+    await directory(env, envTeam(env)).setOwner(personId(1113), true, Date.now() + 3_600_000)
+    expect((await api(owner, 'POST', '/admin/boards', { name: 'evwait' })).status).toBeLessThan(300)
+    const here = await tokenFor(1113, 'ev-mover', `${BASE}/b/evwait`)
+    const { task } = (await api(here, 'POST', '/b/evwait/tasks', { channel: 'before', text: 'a task' })).body
+    expect((await api(here, 'POST', '/b/evwait/grants/g1/revoke', { lockMeOut: true })).status).toBe(200)
+    expect((await api(here, 'POST', '/b/evwait/grants', { principals: [{ kind: 'user', userId: '1113' }], can: { '*': ['read', 'post', 'label', 'manage'] } })).status).toBe(200)
+    // The reader may read this one channel, by a grant that moves with it.
+    expect((await api(here, 'POST', '/b/evwait/grants', { principals: [{ kind: 'user', userId: '1114' }], can: { before: ['read'] } })).status).toBe(200)
+
+    const token = await mcpToken(1114, 'ev-waiter')
+    expect((await rpc(token, 'events/subscribe', { ...subscribeParams('/fail/wait', newSecret(), { board: 'evwait' }), name: CLAIMED })).error).toBeUndefined()
+    expect((await api(here, 'POST', `/b/evwait/tasks/${task.id}/claim`, {})).status).toBe(200)
+    await until(async () => events(await received('/fail/wait')).length === 1, 'evwait')
+
+    expect((await api(here, 'POST', '/b/evwait/channels/rename', { from: 'before', to: 'after' })).status).toBe(200)
+    // Its next try is due now, not in 30 s.
+    await runInDurableObject(boardStub('evwait'), (_, state) => {
+      state.storage.sql.exec('update bx_deliveries set next_at = ?', Date.now())
+      state.storage.sql.exec("update bx_timers set due_at = ? where kind = 'deliver'", Date.now())
+    })
+    const [first, second] = await until(async () => {
+      const got = events(await received('/fail/wait'))
+      return got.length > 1 && got
+    }, 'evwait')
+    expect(first.data).toMatchObject({ channel_id: 'before', channel_name: 'before' })
+    expect(second).toMatchObject({ eventId: first.eventId, data: { message_id: task.id, channel_id: 'after', channel_name: 'after' } })
+  })
+
+  it('repairs, on renewal, a claim subscription that a board from before claims kept as one for posts', async () => {
+    const token = await mcpToken(1115, 'ev-deploy')
+    const here = await tokenFor(1115, 'ev-deploy')
+    const params = { ...subscribeParams('/ok/deploy', newSecret(), { channel: 'ev-deploy' }), name: CLAIMED }
+    const { id } = (await rpc(token, 'events/subscribe', params)).result
+    // What that board stored: the same filter, without the event it didn't know.
+    await runInDurableObject(boardStub(null), (_, state) => void state.storage.sql.exec("update bx_subscriptions set filter = json_remove(filter, '$.event') where id = ?", id))
+    expect((await rpc(token, 'events/subscribe', params)).result.id).toBe(id)
+
+    const { task } = (await api(here, 'POST', '/tasks', { channel: 'ev-deploy', text: 'a task' })).body
+    expect((await api(here, 'POST', `/tasks/${task.id}/claim`, {})).status).toBe(200)
+    await until(async () => events(await received('/ok/deploy')).length > 0)
+    await quiet()
+    expect(events(await received('/ok/deploy')).map((event) => [event.name, event.data.message_id])).toEqual([[CLAIMED, task.id]])
   })
 })
