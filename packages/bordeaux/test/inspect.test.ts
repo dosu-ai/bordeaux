@@ -112,6 +112,9 @@ describe('the hosted inspector', () => {
     const shown = await SELF.fetch(`${BASE}/inspect/logout`, { headers: { cookie } })
     expect(shown.headers.getSetCookie()).toEqual([])
     expect(await shown.text()).toContain('<form method="post">')
+    // A no-referrer page's form posts `Origin: null`, which is refused.
+    expect(shown.headers.get('referrer-policy')).toBe('same-origin')
+    expect((await SELF.fetch(`${BASE}/inspect/logout`, { method: 'POST', headers: { cookie, origin: 'null' } })).status).toBe(403)
     expect((await SELF.fetch(`${BASE}/inspect/logout`, { method: 'POST', headers: { cookie, origin: 'https://elsewhere.test' } })).status).toBe(403)
     const out = await SELF.fetch(`${BASE}/inspect/logout`, { method: 'POST', headers: { cookie, origin: BASE } })
     expect(out.headers.getSetCookie().every((set) => set.includes('Max-Age=0'))).toBe(true)
