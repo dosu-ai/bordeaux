@@ -568,22 +568,23 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   }
 
   /** Sends one delivery, or drops it when its subscriber can't read its channel now: whether the endpoint failed it. */
-  private async deliverOne(item: Due, access: Access, where: { team: string; board: string | null }): Promise<boolean> {
+  private async deliverOne(queued: Due, access: Access, where: { team: string; board: string | null }): Promise<boolean> {
     const subscriptions = this.engine.subscriptions
+    const item = subscriptions.current(queued)
     if (!access.readable(item.channel)) {
       subscriptions.drop(item.id)
       return true
     }
-    const { eventId, timestamp, data } = item.body
+    const { name = POSTED, eventId, timestamp, data } = item.body
     const body = JSON.stringify({
       eventId,
-      name: POSTED,
+      name,
       timestamp,
       data: { ...data, team_id: where.team, board_id: where.board ?? 'default', board_name: where.board },
       cursor: subscriptions.watermark(item.subscription.id),
     })
     const outcome = await deliver(item.subscription.url, item.subscription.secrets, item.subscription.id, item.id, body)
-    if (subscriptions.settle(item, outcome, Date.now())) this.engine.noteFailure('(mcp events)', item.subscription.id, 0, new Error(`gave up on post ${item.idx}: ${outcome.ok ? 'ok' : outcome.error}`))
+    if (subscriptions.settle(item, outcome, Date.now())) this.engine.noteFailure('(mcp events)', item.subscription.id, 0, new Error(`gave up on event ${item.idx}: ${outcome.ok ? 'ok' : outcome.error}`))
     return outcome.ok
   }
 
