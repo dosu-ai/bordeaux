@@ -1,5 +1,5 @@
 import { env, runDurableObjectAlarm, SELF } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { directory, personId } from '../src/worker/auth.ts'
 import { boardKey } from '../src/worker/backend.ts'
 import { envTeam } from '../src/worker/team.ts'
@@ -212,6 +212,37 @@ describe('MCP Events (spec 10, "Events")', () => {
     // Not yet due again: an alarm now sends nothing more.
     await quiet()
     expect(events(await received('/fail/one'))).toHaveLength(1)
+  })
+
+  it('sends the rest on the next alarm when a slow endpoint uses up a run', async () => {
+    // A minute ahead, so the board's alarm runs only when this test runs it.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 })
+    const real = globalThis.fetch
+    // The endpoint takes 16 s over each delivery: longer than a run may last.
+    const slow = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const response = await real(input, init)
+      if (input === 'https://hooks.test/ok/slow' && !String(init?.body).includes('"verification"')) vi.setSystemTime(Date.now() + 16_000)
+      return response
+    })
+    try {
+      const token = await mcpToken(1108, 'ev-slow')
+      const poster = await tokenFor(1108, 'ev-slow')
+      const before = (await api(poster, 'POST', '/messages', { channel: 'ev-slow', text: 'before' })).body.message
+      const first = (await api(poster, 'POST', '/messages', { channel: 'ev-slow', text: 'first' })).body.message
+      const second = (await api(poster, 'POST', '/messages', { channel: 'ev-slow', text: 'second' })).body.message
+      // From a cursor, so both posts are due in one run.
+      const subscribed = await rpc(token, 'events/subscribe', subscribeParams('/ok/slow', newSecret(), { channel: 'ev-slow' }, { cursor: before.id }))
+      expect(subscribed.error).toBeUndefined()
+      const sent = async () => events(await received('/ok/slow')).map((event) => event.data.message_id)
+
+      expect(await runDurableObjectAlarm(boardStub(null))).toBe(true)
+      expect(await sent()).toEqual([first.id])
+      expect(await runDurableObjectAlarm(boardStub(null))).toBe(true)
+      expect(await sent()).toEqual([first.id, second.id])
+    } finally {
+      slow.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('delivers only what the subscriber may read now, and ends the subscription when they can read nothing', async () => {
