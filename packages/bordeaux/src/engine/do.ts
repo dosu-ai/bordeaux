@@ -558,7 +558,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
                 subscriptions.remove(subscription.id)
                 return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
               }
-              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
+              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id), Date.now())
               if (!(await this.deliverOne({ ...item, subscription: live }, access, { team: team.id, board: name }))) return
             }
           }),

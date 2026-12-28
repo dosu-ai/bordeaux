@@ -297,8 +297,8 @@ export class Subscriptions {
   }
 
   /** Gives back deliveries held for sending that weren't sent: the next pass may send them. */
-  release(ids: readonly string[]) {
-    if (ids.length > 0) this.sql.exec(`update bx_deliveries set next_at = 0 where id in (${ids.map(() => '?').join(',')})`, ...ids)
+  release(ids: readonly string[], now: number) {
+    if (ids.length > 0) this.sql.exec(`update bx_deliveries set next_at = ? where id in (${ids.map(() => '?').join(',')})`, now, ...ids)
   }
 
   /** When the next delivery is due, or null when none waits. */
