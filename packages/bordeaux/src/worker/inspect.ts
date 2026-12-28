@@ -142,7 +142,8 @@ export async function inspectSignedIn(env: BordeauxEnv, team: Team, { board, to 
 async function logout(request: Request, env: BordeauxEnv, board: InspectedBoard): Promise<Response> {
   if (request.method === 'GET' || request.method === 'HEAD') {
     const page = `<!doctype html><meta charset="utf-8"><title>🍷 sign out</title><form method="post"><button type="submit">sign out of ${board.base}</button></form>`
-    return new Response(page, { headers: { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'" } })
+    // Not `no-referrer`, whose form would post `Origin: null`, refused below.
+    return new Response(page, { headers: { ...HEADERS, 'referrer-policy': 'same-origin', 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'" } })
   }
   if (request.method !== 'POST' || !sameOrigin(request)) return text(403, 'sign out from the board\'s own page')
   const refresh = cookies(request)[REFRESH_COOKIE]

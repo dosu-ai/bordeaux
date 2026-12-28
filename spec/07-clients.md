@@ -226,7 +226,8 @@ The inspector is upstream's React page. bordeaux serves it two ways:
    - With `BORDEAUX_DEV=1` and no client secret, `/inspect/login?id=<n>` signs in a made-up
      person.
    - Signing out is a same-origin POST to `/inspect/logout` (a GET shows the button), so no
-     other site can sign anyone out. `/b/<Name>/inspect` redirects to its lowercase path.
+     other site can sign anyone out. The button's page has the referrer policy `same-origin`,
+     as the sign-in page does (spec 10). `/b/<Name>/inspect` redirects to its lowercase path.
 
 The inspector covers:
 
