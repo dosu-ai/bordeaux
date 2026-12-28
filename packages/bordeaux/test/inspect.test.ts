@@ -74,6 +74,28 @@ describe('the hosted inspector', () => {
     }
   })
 
+  it('starts at the page when a sign-in would return to a path that isn’t it', async () => {
+    const landed = async (to: string) => (await SELF.fetch(`${BASE}/inspect/login?${new URLSearchParams({ id: '96', to })}`, { redirect: 'manual' })).headers.get('location')
+    for (const to of ['/board', '/board/me', '/login', '/login?to=/c/dev', '/logout', '/app.js', '/callback?code=c&state=s', '/c/../board/me']) expect(await landed(to), to).toBe(`${BASE}/inspect/`)
+    for (const to of ['/c/login', '/boards', '/c/board/me?thread=1']) expect(await landed(to), to).toBe(`${BASE}/inspect${to}`)
+  })
+
+  it('keeps a person signed in when opening the page renews their sign-in', async () => {
+    const login = await SELF.fetch(`${BASE}/inspect/login?id=95&login=rena`, { redirect: 'manual' })
+    // Their access token has expired: only the refresh cookie is left.
+    const refresh = jar(login).split('; ').find((one) => one.startsWith('bx_inspect_refresh='))!
+    const opened = await SELF.fetch(`${BASE}/inspect/c/dev?thread=1`, { redirect: 'manual', headers: { cookie: refresh } })
+    expect(opened.status).toBe(200)
+    expect(opened.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(opened.headers.getSetCookie().map((set) => set.split('=')[0]).sort()).toEqual(['bx_inspect', 'bx_inspect_refresh'])
+    const cookie = jar(opened)
+    expect(cookie).not.toContain(refresh)
+    expect(await (await page(cookie, '/inspect/board/me')).json()).toMatchObject({ principal: 'bordeaux:user:95' })
+    // The new refresh cookie works in its turn.
+    const again = await SELF.fetch(`${BASE}/inspect/`, { redirect: 'manual', headers: { cookie: cookie.split('; ').find((one) => one.startsWith('bx_inspect_refresh='))! } })
+    expect(again.status).toBe(200)
+  })
+
   it("answers only its own page, and only someone signed in", async () => {
     const cookie = jar(await SELF.fetch(`${BASE}/inspect/login?id=98`, { redirect: 'manual' }))
     expect((await page(cookie, '/inspect/board/me', { headers: { 'x-inspect-token': 'other' } })).status).toBe(403)

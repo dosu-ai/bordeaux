@@ -216,7 +216,7 @@ The inspector is upstream's React page. bordeaux serves it two ways:
    - The page is served at every path under `/inspect` that isn't the proxy's or a sign-in's, as
      upstream does, so a link to a thread (`/inspect/c/<channel>?thread=<id>`) opens it. Someone
      signed out signs in first and comes back to it: `/inspect/login?to=<path>` takes only a path
-     of the page's own.
+     of the page's own, and starts at the page for any other.
    - The proxy sends the person's own token to the board, so nothing is minted internally.
    - The page runs in upstream's local mode (no `inspect-named`), so it treats the proxy's
      caller as "you".

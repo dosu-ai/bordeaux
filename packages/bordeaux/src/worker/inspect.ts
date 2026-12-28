@@ -53,9 +53,9 @@ export async function inspect(request: Request, env: BordeauxEnv, board: Inspect
     if (at !== '/' || url.search) signIn.searchParams.set('to', `${at}${url.search}`)
     return Response.redirect(signIn.toString(), 302)
   }
-  return new Response(shell({ token: TOKEN, profile: null, base: board.base }), {
-    headers: { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, ...session.headers },
-  })
+  const headers = new Headers({ ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP })
+  for (const set of new Headers(session.headers).getSetCookie()) headers.append('set-cookie', set)
+  return new Response(shell({ token: TOKEN, profile: null, base: board.base }), { headers })
 }
 
 // --- Who's looking: a sign-in kept in two cookies on the board's /inspect path. ---
@@ -98,11 +98,15 @@ async function signedIn(request: Request, env: BordeauxEnv, board: InspectedBoar
   return { token: tokens.access, headers: sessionCookies(board.team, board.base, tokens) }
 }
 
+/** The paths under a board's /inspect that a handler answers, not the page: `/callback` is the web flow's (signin.ts). */
+const HANDLED = /^\/(?:board(?:\/.*)?|login|logout|app\.js|callback)$/
+
 /** Where a sign-in lands: `to`, a path of the board's own page as `login` was given it, or the page's start. */
 function landing(base: string, to: string | null | undefined): string {
   const at = to?.startsWith('/') ? URL.parse(`${base}${to}`, 'https://board.invalid') : null
   // `..` may climb out of the page's paths: never follow it.
-  return at?.pathname.startsWith(`${base}/`) ? `${at.pathname}${at.search}` : `${base}/`
+  if (!at?.pathname.startsWith(`${base}/`) || HANDLED.test(at.pathname.slice(base.length))) return `${base}/`
+  return `${at.pathname}${at.search}`
 }
 
 async function login(request: Request, env: BordeauxEnv, board: InspectedBoard): Promise<Response> {
