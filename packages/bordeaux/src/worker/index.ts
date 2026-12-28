@@ -76,7 +76,7 @@ async function route(request: Request, env: BordeauxEnv, team: Team): Promise<Re
   if (pathname === CALLBACK && request.method === 'GET') {
     const signed = await signInCallback(request, env, team)
     if (signed instanceof Response) return signed
-    return signed.flow.flow === 'mcp' ? mcpSignedIn(env, team, signed.flow.asked, signed) : inspectSignedIn(env, team, signed.flow.board, signed)
+    return signed.flow.flow === 'mcp' ? mcpSignedIn(env, team, signed.flow.asked, signed) : inspectSignedIn(env, team, signed.flow, signed)
   }
   if (pathname === '/inspect' || pathname.startsWith('/inspect/')) {
     const board = boardOf(env, team, null)

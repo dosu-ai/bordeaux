@@ -15,8 +15,8 @@ const STATE_COOKIE = 'bx_signin_state'
 /** How long a person has to sign in with GitHub. */
 const SIGN_IN_MS = 10 * 60_000
 
-/** What a flow needs back once the person signs in: the inspector, its board; MCP, the request it's answering. */
-export type Flow = { flow: 'inspect'; board: string | null } | { flow: 'mcp'; asked: unknown }
+/** What a flow needs back once the person signs in: the inspector, its board and the page asked for; MCP, the request it's answering. */
+export type Flow = { flow: 'inspect'; board: string | null; to?: string } | { flow: 'mcp'; asked: unknown }
 
 /** Who signed in, or why no one did, for the flow that started it, with the headers that end the sign-in. */
 export type SignedIn = { flow: Flow; headers: Headers } & ({ who: Who } | { error: string; status: number })

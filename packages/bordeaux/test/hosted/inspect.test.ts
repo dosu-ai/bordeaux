@@ -46,6 +46,18 @@ describe("a hosted team's inspector", () => {
     expect(back.headers.getSetCookie().some((set) => set.startsWith('bx_inspect=ey') && set.includes('Path=/b/ops.v2/inspect'))).toBe(true)
   })
 
+  it('comes back from GitHub to the link the person opened', async () => {
+    const made = await SELF.fetch(`${HUB}/__dev/team`, { method: 'POST', body: JSON.stringify({ login: 'web-link' }) })
+    const board = ((await made.json()) as { url: string }).url
+    const away = await send(`${board}/inspect/c/dev?thread=12`)
+    const login = await send(away.headers.get('location')!)
+    const state = new URL(login.headers.get('location')!).searchParams.get('state')!
+    const cookie = login.headers.getSetCookie().map((set) => set.split(';')[0]).join('; ')
+    const atHub = await send(`${HUB}/inspect/callback?code=c1&state=${state}`)
+    const back = await send(atHub.headers.get('location')!, { cookie })
+    expect(back.headers.get('location')).toBe('/inspect/c/dev?thread=12')
+  })
+
   it("sends a code on only to a team's host", async () => {
     const response = await send(`${HUB}/inspect/callback?code=c2&state=evil.example.com.0123456789abcdef0123456789abcdef`)
     expect(response.status).toBe(400)
