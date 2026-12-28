@@ -8,11 +8,17 @@
 | --- | --- | --- |
 | `POST /schedules` | `{ channel\|re, text, labels?, noSync?, attachments?, in?, at?, every?, until?, for?, times? }` | 201 `{ schedule, mentions? }` |
 | `GET /schedules` | `re?`, `channel?`, `by?`, `all?` | `{ schedules }`, oldest first, pending only unless `all` |
+| `POST /schedules/:id/update` | strict `{ every }` | `{ schedule }`, with its next send at now plus `every` (since 0.88.0) |
 | `POST /schedules/:id/cancel` | — | `{ schedule, canceled }`. Cancelling twice answers `canceled:false`. |
 
 Permissions: creating needs `post`, plus `label` when labels are set. Cancelling is allowed for
 the creator while it may still post there, or for anyone with `manage` in the channel. For
 anyone else the schedule doesn't exist (404).
+
+Updating is for the creator alone, while it may still post there (and label, when the schedule has
+labels). Anyone else gets 403 where they can read the channel, `manage` or not, and 404 where they
+can't. A schedule that is done or canceled answers 409 `schedule_ended`. One that doesn't repeat, or
+whose next send would fall after its `until`, answers 400.
 
 `ScheduleView` has these fields: `id` (`s<n>`), `channel`, `re`, `text`, `labels`, `noSync`,
 `attachments`, `first`, `every` (ms or null), `until`, `times`, `sent`, `next`, `last`, `state`
@@ -29,6 +35,8 @@ There is no cron syntax.
   - The first send is at `at`, or else at now plus `in` or `every`.
   - An `at` more than 60 s in the past is refused.
 - **Repeats.** `every` must be at least 1 minute.
+- **Changing the interval.** An update sets `every`, under the same limits, and moves the next
+  send to now plus `every`. The same `every` changes nothing, the next send included.
 - **When to stop.** At most one of `until`, `for`, or `times`, and only together with
   `every`. Every instant must fall within 366 days of now.
 - **Replies.** A reply schedule (`re`) attaches to the thread's root and takes its channel from
@@ -46,15 +54,36 @@ There is no cron syntax.
    plus `read` for a reply and `label` when there are labels. If the check refuses, the
    schedule is canceled with reason `revoked`. If the reply's root was deleted, it is canceled
    with reason `thread_deleted`.
+
+   **Δ** A schedule outlives the token that made it. Upstream refuses a host's person past their
+   token's expiry, which would end a daily repeat made with a 12-hour `bdx` sign-in before its
+   first send. So bordeaux leaves the expiry out and, once it has passed, asks whether the creator
+   is still on the team (`worker/scheduled.ts`):
+   - A member is looked up by GitHub user ID with the board's GitHub App, and a yes is kept for up
+     to 12 hours, as a sign-in's renewal keeps it. Someone who left the org gets `revoked`.
+     On a hosted board, the org's login and installation come from the registry, not from the board's
+     last request.
+   - A guest is checked against their invitation, as before ([11](11-guests.md)).
+   - GitHub gets 10 seconds to answer. When it doesn't, or refuses the App, the send waits 5 minutes
+     and asks again, for as long as it takes. It doesn't use up the send's 10 tries, `bdx health`
+     shows why it waits, and the team's other sends don't ask again for a minute.
+   - A schedule canceled while the board asks doesn't send.
+   - A board with no GitHub App, or no org, can't ask. There the token's expiry still ends the
+     schedule.
 4. **Sending** posts **through `board()` as the creator**, so middleware and mention
    resolution run. The post's ID is `derive('board-schedule', id, n)`, so a crash before the
    send is recorded never posts twice. If the middleware drops the send, the schedule is
    canceled with reason `dropped`.
-5. **Recording** appends `schedule.fired{id, n, message, next}` and arms the next send. Slots
+5. **Recording** appends `schedule.fired{id, n, message, next, from?}` and arms the next send. Slots
    that were missed are skipped, never replayed. Sending stops at `times` or `until`.
+6. **Updating** appends `schedule.updated{id, by, every, next}` and arms a timer at `next`; the
+   timer it replaces is stale. An update that lands while a send is on its way keeps its own
+   `next`: `from` is the index of the last update the send had read, so the fold can tell. Upstream
+   arms these timers again when a deployment takes over; bordeaux has no takeover, as below.
 
 **Δ** bordeaux runs timers on Durable Object alarms, so pending sends survive restarts and
-deploys. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on
+deploys. A board interrupted while it sends tries that send again within seconds, and an
+interruption counts as one of its 10 tries. `vb serve` (`local()` with its in-process scheduler) arms every pending one again on
 its first request after a restart, since 0.57.1; another `local()` loses them. Vercel's board
 keeps them.
 

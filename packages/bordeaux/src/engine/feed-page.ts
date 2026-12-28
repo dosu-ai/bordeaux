@@ -79,25 +79,3 @@ export async function feedPage(source: FeedSource, caller: Reader, query: Query,
     hurried.removeEventListener('abort', hurry)
   }
 }
-
-/** Resolves once something calls `notify()`, or when the signal aborts: the waits of a feed. */
-export class Waiters {
-  private readonly waiting = new Set<() => void>()
-
-  next(signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve()
-      const wake = () => {
-        this.waiting.delete(wake)
-        signal.removeEventListener('abort', wake)
-        resolve()
-      }
-      this.waiting.add(wake)
-      signal.addEventListener('abort', wake, { once: true })
-    })
-  }
-
-  notify() {
-    for (const wake of [...this.waiting]) wake()
-  }
-}

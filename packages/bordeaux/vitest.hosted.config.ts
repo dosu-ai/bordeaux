@@ -1,6 +1,7 @@
 // Hosted mode's tests (spec 09): every team on one Worker, at its own subdomain of the hub.
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
 import { defineConfig } from 'vitest/config'
+import { prebundle } from './test/prebundle.ts'
 
 /** What each platform was sent, with the token it came with, for a test to read at `https://outbound.test/sent`. */
 const sent: { method: string; url: string; token: string; body: string }[] = []
@@ -187,5 +188,5 @@ export default defineConfig({
     }),
   ],
   resolve: { alias: { '@vercel/connect/chat': new URL('./src/sync/connect-chat.ts', import.meta.url).pathname } },
-  test: { include: ['test/hosted/*.test.ts'] },
+  test: { include: ['test/hosted/*.test.ts'], deps: prebundle },
 })

@@ -39,6 +39,8 @@ export type Schedule = {
   next: number | null
   last: number | null
   canceled: { by: Author; reason: 'canceled' | 'thread_deleted' | 'dropped' | 'revoked' } | null
+  /** The log index of the last change to its interval, so a send in flight meanwhile keeps the changed time. */
+  updated?: number
 }
 export type SchedulesState = { byId: Record<string, Schedule> }
 export const emptySchedules = (): SchedulesState => ({ byId: {} })
@@ -62,14 +64,16 @@ export const scheduleEvents = {
     blind: z.literal(true).optional(),
   }),
   'schedule.canceled': z.object({ id: z.number().int().positive(), by: AuthorSchema, reason: z.enum(['canceled', 'thread_deleted', 'dropped', 'revoked']) }),
-  'schedule.fired': z.object({ id: z.number().int().positive(), n: z.number().int().nonnegative(), message: z.number().int().positive(), next: Millis.nullable() }),
+  'schedule.updated': z.object({ id: z.number().int().positive(), by: AuthorSchema, every: Millis, next: Millis }),
+  /** `from` is the schedule's `updated` when the send read it. */
+  'schedule.fired': z.object({ id: z.number().int().positive(), n: z.number().int().nonnegative(), message: z.number().int().positive(), next: Millis.nullable(), from: z.number().int().nonnegative().optional() }),
 }
 
 type Event = { type: string; index: number; createdAt: Date; payload: Record<string, unknown> }
 
 /** Upstream's fold. */
 export function foldSchedules(state: SchedulesState, event: Event): SchedulesState {
-  const payload = event.payload as never as Schedule & { id: number; n: number; message: number; next: number | null; by: Author; reason: NonNullable<Schedule['canceled']>['reason'] }
+  const payload = event.payload as never as Schedule & { id: number; n: number; message: number; next: number | null; from?: number; by: Author; reason: NonNullable<Schedule['canceled']>['reason'] }
   switch (event.type) {
     case 'schedule.created': {
       const as = payload.as
@@ -104,12 +108,25 @@ export function foldSchedules(state: SchedulesState, event: Event): SchedulesSta
       schedule.canceled = { by: payload.by, reason: payload.reason }
       return state
     }
+    case 'schedule.updated': {
+      const schedule = state.byId[payload.id]
+      if (!schedule || schedule.next === null) return state
+      schedule.every = payload.every
+      schedule.next = payload.next
+      schedule.updated = event.index
+      return state
+    }
     case 'schedule.fired': {
       const schedule = state.byId[payload.id]
       if (!schedule || schedule.next === null || schedule.sent !== payload.n) return state
       schedule.sent++
       schedule.last = payload.message
-      schedule.next = payload.next
+      // An update that landed while this send was in flight moved `next`: it stands, unless `times` is reached.
+      if ((schedule.updated ?? 0) > (payload.from ?? 0)) {
+        if (schedule.times !== null && schedule.sent >= schedule.times) schedule.next = null
+      } else {
+        schedule.next = payload.next
+      }
       return state
     }
     default:
@@ -125,7 +142,7 @@ export function nextSend(schedule: Pick<Schedule, 'every' | 'until' | 'times'>, 
   return schedule.until !== null && next > schedule.until ? null : next
 }
 
-/** Whether `identity` is the schedule's creator, as far as seeing and canceling it goes (upstream `createdBy`). */
+/** Whether `identity` is the schedule's creator, as far as seeing, updating, and canceling it goes (upstream `createdBy`). */
 export const createdBy = (schedule: Schedule, identity: Pick<Identity, 'principal' | 'actor'>) =>
   wroteAs(identity, { principal: schedule.as.principal.id, actor: schedule.as.actor.id }) &&
   identity.principal.access.can('post', schedule.channel) &&
@@ -157,11 +174,17 @@ export const scheduleView = (schedule: Schedule, actors: ActorsState): ScheduleV
   }
 }
 
+/** A repeat interval in milliseconds, from a minute to a year (upstream's `create` and `update` check it alike). */
+export function interval(given: string): number {
+  const every = duration(given)
+  if (every < MIN_EVERY_MS) throw badRequest('`every` is at least 1m')
+  if (every > MAX_AHEAD_MS) throw badRequest('`every` is at most a year')
+  return every
+}
+
 /** When a new schedule sends first, repeats, and stops, checked as upstream's `create` checks them. */
 export function timing(body: Protocol['schedule']['input'], now: number) {
-  const every = body.every === undefined ? null : duration(body.every)
-  if (every !== null && every < MIN_EVERY_MS) throw badRequest('`every` is at least 1m')
-  if (every !== null && every > MAX_AHEAD_MS) throw badRequest('`every` is at most a year')
+  const every = body.every === undefined ? null : interval(body.every)
   const first = body.at !== undefined ? Date.parse(body.at) : now + duration((body.in ?? body.every)!)
   if (first < now - 60_000) throw badRequest('`at` is in the past')
   const until = body.until !== undefined ? Date.parse(body.until) : body.for !== undefined ? first + duration(body.for) : null

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { broker, RECHECK_MS } from '../src/worker/broker.ts'
 import { directory } from '../src/worker/auth.ts'
 import { envTeam } from '../src/worker/team.ts'
-import { BASE } from './helpers.ts'
+import { appKey, BASE } from './helpers.ts'
 
 /** GitHub, faked at the process boundary: what the device flow and the membership check ask it. */
 function fakeGitHub(options: { member?: 'member' | 'admin' | null; pending?: boolean; stillMember?: 'member' | 'admin' | null }) {
@@ -63,14 +63,6 @@ describe('the token broker', () => {
   })
 
   describe('renewing a sign-in whose last membership check is over 12 hours old', () => {
-    /** An RSA key in PKCS#1, as GitHub hands out an App's. */
-    async function appKey(): Promise<string> {
-      const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
-      const pkcs8 = new Uint8Array((await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer)
-      // PKCS#8 wraps PKCS#1 after a fixed 26-byte header for a 2048-bit RSA key.
-      const pkcs1 = pkcs8.slice(26)
-      return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs1))}\n-----END RSA PRIVATE KEY-----`
-    }
     const stale = () => directory(env, envTeam(env)).startSession({ id: '42', login: 'ada', owner: false, checkedAt: Date.now() - RECHECK_MS - 1000, expiresAt: Date.now() + 3_600_000 })
     const refresh = async (token: string, appEnv: typeof env, send: typeof fetch) =>
       broker(new Request(`${BASE}/auth/token`, { method: 'POST', body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: token }) }), appEnv, envTeam(appEnv), send)

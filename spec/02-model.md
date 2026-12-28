@@ -24,7 +24,7 @@ we have inferred A2's semantics from how board calls it.
 | `board` | message, channel, reaction, label, sync-receipt, task, and actor events | the only session `/events` reads |
 | `access` | `grant.created`, `grant.updated`, `grant.deleted` | Legacy `grant.set`, `grant.revoked`, and `token.*` events fold to nothing. bordeaux never writes them. |
 | `schemas` | `schema.created` | never reaches `/events`, watchers, or sync |
-| `schedules` | `schedule.created`, `.canceled`, `.due`, `.fired` | |
+| `schedules` | `schedule.created`, `.updated`, `.canceled`, `.due`, `.fired` | how each folds is in [05](05-schedules-tasks.md) |
 | `leases` | `lease.due` | task-claim expiry timers |
 | `registry` | `watchers.registered` | one current registration per principal |
 | `watch:<id>`, `watch:@<principal>` | `watch.matched`, `.leased`, `.acked`, `.expired`, `.failed`, `.skipped` | match queues |

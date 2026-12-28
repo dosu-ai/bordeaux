@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { api, tokenFor } from './helpers.ts'
+import { api, soon, storageCalls, tokenFor } from './helpers.ts'
 
 type Who = { actor: string; principal: string; profile: string | null } | null
 type TaskOf = { task: { for: string | null; assignedBy: Who; needs: string[]; needsBy: Who } }
@@ -36,5 +36,56 @@ describe('a task', () => {
     expect(((await api(owner, 'POST', `/tasks/${made.id}/needs`, { needs: [] })).body.task as TaskOf).task.needsBy).toBeNull()
     // Assigned again, whoever did that did.
     expect(((await api(owner, 'POST', `/tasks/${made.id}/assign`, { for: 'bordeaux:user:240+helper' }, asTriage)).body.task as TaskOf).task.assignedBy).toEqual(triage)
+  })
+})
+
+describe('a claim that waits', () => {
+  const claim = (token: string, channel: string, more: object = {}) => api(token, 'POST', '/tasks/claim', { channel, ...more })
+  const make = async (token: string, channel: string, more: object = {}) => (await api(token, 'POST', '/tasks', { channel, text: 'a step', ...more })).body.task as { id: string }
+
+  it('gets a task made while it waits, and each task goes to one claim', async () => {
+    const token = await tokenFor(241, 'otto')
+    await api(token, 'POST', '/messages', { channel: 'wait-made', text: 'ready when you are' })
+    const waiting = [claim(token, 'wait-made', { wait: 10 }), claim(token, 'wait-made', { wait: 10 })]
+    await soon()
+    const made = [await make(token, 'wait-made'), await make(token, 'wait-made')]
+    const got = (await Promise.all(waiting)).map(({ body }) => body.task.id as string)
+    expect(got.sort()).toEqual(made.map(({ id }) => id).sort())
+  })
+
+  it('gets a task that turns claimable without a new one: unblocked, labeled as it asked, or let go', async () => {
+    const token = await tokenFor(242, 'pia')
+    const { id } = await make(token, 'wait-turned')
+    await api(token, 'POST', `/tasks/${id}/block`, { reason: 'not yet' })
+    const unblocked = claim(token, 'wait-turned', { wait: 10 })
+    await soon()
+    expect((await api(token, 'POST', `/tasks/${id}/unblock`, {})).status).toBe(200)
+    const first = (await unblocked).body
+    expect(first.task.id).toBe(id)
+
+    const released = claim(token, 'wait-turned', { wait: 10 })
+    await soon()
+    expect((await api(token, 'POST', `/tasks/${id}/release`, { epoch: first.claim.epoch, token: first.claim.token })).status).toBe(200)
+    expect((await released).body.task.id).toBe(id)
+
+    const other = await make(token, 'wait-labeled')
+    const labeled = claim(token, 'wait-labeled', { wait: 10, label: { size: 'small' } })
+    await soon()
+    expect((await api(token, 'POST', `/messages/${other.id}/labels`, { set: { size: 'small' } })).status).toBe(200)
+    expect((await labeled).body.task.id).toBe(other.id)
+  })
+
+  it('leaves the board alone until something changes, and answers with none once its wait runs out', async () => {
+    const token = await tokenFor(243, 'quin')
+    // Someone else's open task: each look reads it, and passes over it.
+    await make(await tokenFor(244, 'rae'), 'wait-idle')
+    // The first call of a caller's costs more, so it isn't the one to measure by.
+    await claim(token, 'wait-idle')
+    const once = await storageCalls(() => claim(token, 'wait-idle'))
+    const started = Date.now()
+    // One look as it starts and one as it ends, however long it waits.
+    const waited = await storageCalls(async () => expect((await claim(token, 'wait-idle', { wait: 2 })).body.task).toBeNull())
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1900)
+    expect(waited).toBeLessThanOrEqual(2 * once)
   })
 })

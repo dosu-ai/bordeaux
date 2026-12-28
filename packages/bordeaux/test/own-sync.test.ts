@@ -156,7 +156,7 @@ describe("a named board's own sync", () => {
     await queueReply('420', 'after the outage')
     /** Runs the board's timers now, however long they'd wait. */
     const soon = async () => {
-      await runInDurableObject(board('desk'), async (_instance, state) => void state.storage.sql.exec('update bx_timers set due_at = 0'))
+      await runInDurableObject(board('desk'), async (_instance, state) => void state.storage.sql.exec('update bx_timers set due_at = 1'))
       await runDurableObjectAlarm(board('desk'))
     }
     // The board's own way to the directory is cut, before its first retry is due.

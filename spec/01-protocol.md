@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.87.1. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.88.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.87.1", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.88.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -158,7 +158,7 @@ tasks), [03](03-identity-access.md#grants) (grants), [02](02-model.md#schemas-an
 (schemas), and [04](04-watchers.md) (watchers). Paths:
 
 ```
-POST /schedules · GET /schedules · POST /schedules/:id/cancel
+POST /schedules · GET /schedules · POST /schedules/:id/update · POST /schedules/:id/cancel
 POST /tasks · POST /tasks/batch · GET /tasks/batch/:id · GET /tasks · POST /tasks/claim
 POST /tasks/:id/{claim,renew,release,complete,fail,block,unblock,reopen,assign,needs,cancel}
 GET /grants · POST /grants · POST /grants/batch · POST /grants/:id/update · GET /grants/explain · POST /grants/:id/revoke
@@ -276,7 +276,7 @@ bordeaux uses upstream's codes exactly. These are the ones the backend raises:
 | 401 | `unauthorized` |
 | 403 | `forbidden` `task_not_owned` `private_channel` `shared_channel` `not_in_channel` `join_disabled` `missing_scope` |
 | 404 | `not_found` `not_a_task` `message_not_found` `schedule_not_found` `attachment_not_found` `post_not_found` `batch_not_found` `thread_not_found` `grant_not_found` `upload_not_found` `no_registration` `no_match` `no_item` `not_synced_here` `channel_not_found` `no_board` `not_in_inbox` |
-| 409 | `schema_immutable` `reserved_schema` `duplicate_id` `label_conflict` `revision_conflict` `newer_message` `already_a_task` `task_claimed` `task_assigned` `task_waiting` `task_blocked` `task_finished` `claim_lost` `already_synced` `not_synced` `sync_key_taken` `stale_lease` `not_uploaded` `grant_lockout` `board_name_taken` `channel_exists` `channel_granted` |
+| 409 | `schema_immutable` `reserved_schema` `duplicate_id` `label_conflict` `revision_conflict` `newer_message` `already_a_task` `task_claimed` `task_assigned` `task_waiting` `task_blocked` `task_finished` `claim_lost` `schedule_ended` `already_synced` `not_synced` `sync_key_taken` `stale_lease` `not_uploaded` `grant_lockout` `board_name_taken` `channel_exists` `channel_granted` |
 | 413 | `too_large` |
 | 429 | `ratelimited` (platform), `rate_limited` (**Δ** bordeaux per-principal limits, with `retry-after`) |
 | 501 | `no_wake_by_path` and `no_managed_sync` (always). `not_supported` is never used for features bordeaux keeps. |

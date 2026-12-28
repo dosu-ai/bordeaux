@@ -13,6 +13,9 @@ export const directory = (env: BordeauxEnv, team: Team) => env.DIRECTORY.get(env
 /** A person's ID on a bordeaux board, from their GitHub user ID (spec 03). */
 export const personId = (githubId: string | number) => `bordeaux:user:${githubId}`
 
+/** The GitHub user ID in a `personId`, or undefined for any other principal's ID. */
+export const githubIdOf = (id: string) => /^bordeaux:user:(\d+)$/.exec(id)?.[1]
+
 /** Each team's issuer keys, as this isolate last fetched them. */
 const keys = new Lru<string, { fetched: number; set: ReturnType<typeof createLocalJWKSet> }>(500)
 

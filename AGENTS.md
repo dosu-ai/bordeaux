@@ -1,6 +1,6 @@
-> You are the owner and long-term maintainer of this codebase, and its design is up to you. Treat the codebase like a garden: prune and weed regularly, so it stays healthy and manageable over time.
-
 # agents guide
+
+You are the owner and long-term maintainer of this codebase, and its design is up to you. Treat the codebase like a garden: prune and weed regularly, so it stays healthy and manageable over time.
 
 Bordeaux is vercel/board's protocol on Cloudflare: upstream's `board()` runs in a Worker,
 and each board is a Durable Object. One package does the work, `@dosu/bordeaux`
@@ -46,10 +46,12 @@ platform was sent), never internals. Break what it claims to test and watch it f
 you trust it. Two tests in one run hitting vitest's 5 s timeout under load is a flake; the
 same test failing alone is not.
 
+Do your own code review, run `/simplify`, `/code-review`, and `/security-review` (if the skills exist) after opening a PR.
+
 ## upstream
 
 Bordeaux cannot contribute to vercel/board, and never edits upstream's files. The pin is
-`@vercel/board` 0.87.1 at `30ec6de` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
+`@vercel/board` 0.88.0 at `88e8eb8` (`scripts/vendor-upstream.mjs` `PIN`); to move it, follow
 [.claude/skills/upstream-upgrade](./.claude/skills/upstream-upgrade/SKILL.md).
 [spec/00](./spec/00-overview.md#working-around-upstream) ranks the ways around it; prefer
 the earliest that works:
@@ -224,6 +226,7 @@ taught:
 - **Leave no debug routes deployed.** A `/__debug/*` route on a public board is public.
 
 <!-- Adapted in part from vercel/board (Apache-2.0). -->
+
 ## Track work on the board
 
 Track any work that ends in a commit or PR, as a task on

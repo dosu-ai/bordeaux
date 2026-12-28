@@ -16,7 +16,7 @@ import { boardUrl, envTeam, newerSync, type Team } from '../worker/team.ts'
 import { bytes } from '../worker/limits.ts'
 import { registry } from '../worker/registry.ts'
 import { DESTROYED } from '../worker/directory.ts'
-import { scheduledAccess } from '../worker/guests.ts'
+import { scheduledCreator, Unanswered } from '../worker/scheduled.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
 import type { Collected, DeadLetter, Failure, Health } from './engine.ts'
 import type { Redaction } from './redact.ts'
@@ -42,7 +42,7 @@ export type WireError = { status: number; code: string; message: string; hint?: 
 export type Envelope = { ok: true; value: unknown } | { ok: false; error: WireError }
 
 /** The methods this board answers itself; the rest answer 501. */
-const KEPT = ['channels', 'createChannel', 'renameChannel', 'actors', 'channelMessages', 'threads', 'message', 'posted', 'post', 'edit', 'delete', 'react', 'label', 'events', 'schemas', 'schema', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'attachment', 'schedule', 'schedules', 'cancelSchedule', 'tasks', 'createTask', 'createTasks', 'createdTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'watchers', 'register', 'matches', 'ack', 'synced', 'linked', 'syncImport', 'syncReceipt', 'syncThread', 'syncFind', 'syncCopies', 'inboxPush', 'inboxNext', 'inboxAck', 'inbox', 'typing', 'listTyping', 'readSource', 'joinSource', 'inboxItems', 'inboxEvents', 'addInboxItem', 'removeInboxItem', 'markInboxItem', 'snoozeInboxItem', 'follow', 'unfollow', 'follows'] as const
+const KEPT = ['channels', 'createChannel', 'renameChannel', 'actors', 'channelMessages', 'threads', 'message', 'posted', 'post', 'edit', 'delete', 'react', 'label', 'events', 'schemas', 'schema', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'attachment', 'schedule', 'schedules', 'updateSchedule', 'cancelSchedule', 'tasks', 'createTask', 'createTasks', 'createdTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'watchers', 'register', 'matches', 'ack', 'synced', 'linked', 'syncImport', 'syncReceipt', 'syncThread', 'syncFind', 'syncCopies', 'inboxPush', 'inboxNext', 'inboxAck', 'inbox', 'typing', 'listTyping', 'readSource', 'joinSource', 'inboxItems', 'inboxEvents', 'addInboxItem', 'removeInboxItem', 'markInboxItem', 'snoozeInboxItem', 'follow', 'unfollow', 'follows'] as const
 type Kept = (typeof KEPT)[number]
 
 /**
@@ -51,7 +51,7 @@ type Kept = (typeof KEPT)[number]
  * methods, adding an item and following add to it; reading, marking, snoozing, removing, and
  * unfollowing don't, though a read keeps a little bookkeeping.
  */
-const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource', 'addInboxItem', 'follow'])
+const WRITES = new Set(['createChannel', 'post', 'edit', 'react', 'label', 'schedule', 'updateSchedule', 'createSchema', 'upload', 'uploadStart', 'uploadFinish', 'createTask', 'createTasks', 'claimReadyTask', 'claimTask', 'renewTask', 'releaseTask', 'completeTask', 'failTask', 'blockTask', 'unblockTask', 'reopenTask', 'assignTask', 'setTaskNeeds', 'cancelTask', 'register', 'syncImport', 'syncReceipt', 'syncThread', 'inboxPush', 'joinSource', 'addInboxItem', 'follow'])
 
 /** How often a hosted board tells its team's directory what it stores, at most. */
 const REPORT_MS = 60_000
@@ -207,36 +207,34 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     return this.active.ok
   }
 
-  /** Runs every timer that's due: a schedule's send (spec 05). A send that fails is tried again later. */
+  /** Runs every timer that's due: a schedule's send (spec 05). One that fails, or is interrupted, is tried again later. */
   override async alarm() {
     return this.reloader.spell(() => this.alarmed())
   }
 
   private async alarmed() {
     await this.engine.ready
-    let delivered = false
-    for (const timer of this.engine.takeDue(Date.now())) {
+    for (const timer of this.engine.dueTimers(Date.now())) {
+      if (!this.engine.startTimer(timer)) continue
       try {
-        // A task's lease running out sends nothing; what would wait until the team is back.
-        if (timer.kind !== 'lease.due' && !(await this.teamActive())) {
-          this.engine.later(timer, Date.now() + 5 * 60_000)
-          continue
-        }
-        if (timer.kind === 'lease.due') await this.engine.leaseDue(timer.payload, timer.name)
-        else if (timer.kind === 'wake') await this.wake(timer)
-        else if (timer.kind === 'run') await this.runOwn(timer)
-        else if (timer.kind === 'deliver') {
-          // One pass sends all that's due, however many timers came due with it.
-          if (!delivered) await this.deliverEvents()
-          delivered = true
-        }
-        else await this.send(timer)
+        await this.runTimer(timer)
+        this.engine.endTimer(timer)
       } catch (error) {
         console.error(`[bordeaux] ${timer.name} failed:`, (error as Error).message)
-        this.engine.retry(timer)
+        this.engine.failTimer(timer)
       }
     }
-    await this.engine.rearm()
+    await this.engine.alarmDone()
+  }
+
+  private async runTimer(timer: Timer): Promise<void> {
+    // A task's lease running out sends nothing; what would wait until the team is back.
+    if (timer.kind !== 'lease.due' && !(await this.teamActive())) return this.engine.later(timer, Date.now() + 5 * 60_000)
+    if (timer.kind === 'lease.due') return this.engine.leaseDue(timer.payload, timer.name)
+    if (timer.kind === 'wake') return this.wake(timer)
+    if (timer.kind === 'run') return this.runOwn(timer)
+    if (timer.kind === 'deliver') return this.deliverEvents()
+    return this.send(timer)
   }
 
   /**
@@ -530,8 +528,9 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     const { team, name } = this.boardRef()
     if (!team) return
     const subscriptions = this.engine.subscriptions
+    // One pass sends all that's due, so the timers that came due with it find nothing to do.
+    if ((subscriptions.nextDue() ?? Infinity) > Date.now()) return this.engine.armDeliveries()
     // A hosted team past its rate sends later, as its wakes do: before anything is held for sending.
-    if (subscriptions.nextDue() === null) return
     if (await this.throttled(team)) {
       this.engine.later({ name: `deliver-${Date.now() + 10_000}`, dueAt: 0, kind: 'deliver', payload: {}, attempt: 1 }, Date.now() + 10_000)
       return
@@ -559,7 +558,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
                 subscriptions.remove(subscription.id)
                 return terminate(subscription.url, subscription.secrets, subscription.id, 'Access revoked')
               }
-              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id))
+              if (Date.now() >= until) return subscriptions.release(items.slice(at).map((one) => one.id), Date.now())
               if (!(await this.deliverOne({ ...item, subscription: live }, access, { team: team.id, board: name }))) return
             }
           }),
@@ -596,7 +595,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
   private async send(timer: Extract<Timer, { kind: 'schedule.due' }>) {
     const { id, n, at } = timer.payload
     // A timer that fires this early just waits again.
-    if (Date.now() < at - 1000) return this.engine.retry({ ...timer, attempt: 0 })
+    if (Date.now() < at - 1000) return this.engine.later(timer, at)
     const due = await this.engine.dueSend(timer.payload)
     if ('skip' in due) return
     const { schedule } = due
@@ -605,9 +604,19 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     boardOf(this.env, team, name)
     const binding = bindingOf(team.id, name)
     if (!binding) throw new Error('the board has no binding to send through')
-    const access = await scheduledAccess(this.env, team, name, schedule, await binding.accessNow(schedule.as.principal))
-    if (!access) return this.engine.endSchedule(id, 'revoked')
-    const handle = binding.handle({ identity: { ...schedule.as, principal: { ...schedule.as.principal, access } }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
+    let principal: Awaited<ReturnType<typeof scheduledCreator>>
+    try {
+      principal = await scheduledCreator(this.env, team, name, schedule, (creator) => binding.accessNow(creator))
+    } catch (error) {
+      if (!(error instanceof Unanswered)) throw error
+      // Not a try: a long outage would use them up, and leave a repeat that never sends again.
+      if (error.asked) this.engine.noteFailure('(schedules)', `s${id}`, timer.attempt, error)
+      return this.engine.later(timer, Date.now() + 5 * 60_000)
+    }
+    // GitHub may have taken a while to answer: a schedule canceled meanwhile doesn't send.
+    if (this.engine.ended(id)) return
+    if (!principal) return this.engine.endSchedule(id, 'revoked')
+    const handle = binding.handle({ identity: { ...schedule.as, principal }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.
     const input = {
       id: await derivedId('board-schedule', String(id), String(n)),
@@ -618,7 +627,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
     }
     try {
       const posted = schedule.re === null ? await handle.post(schedule.channel, input) : await handle.reply(ref(schedule.re), input)
-      this.engine.fired(id, n, at, indexOf(posted.id)!)
+      this.engine.fired(schedule, n, at, indexOf(posted.id)!)
     } catch (error) {
       const refused = error instanceof BoardError || error instanceof HttpError ? error : null
       if (refused?.code === 'dropped') return this.engine.endSchedule(id, 'dropped')

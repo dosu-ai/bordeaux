@@ -3,16 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { hub } from '../../src/worker/hub.ts'
 import { registry } from '../../src/worker/registry.ts'
 import { configure } from '../../src/worker/config.ts'
+import { appKey } from '../helpers.ts'
 import { githubTeamSync, linearTeamSync, slackTeamSync } from '../../src/sync/index.ts'
 
 const HUB = new URL('https://board.test')
-
-/** An RSA key in PKCS#1, as GitHub hands out an App's. */
-async function appKey(): Promise<string> {
-  const pair = (await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
-  const pkcs8 = new Uint8Array((await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer)
-  return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8.slice(26)))}\n-----END RSA PRIVATE KEY-----`
-}
 
 /** GitHub's App API, faked at `fetch`: installations it knows, by ID. */
 function github(installations: Record<number, { id: number; login: string; type: string }>) {

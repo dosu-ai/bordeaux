@@ -32,7 +32,7 @@ import { createInbox } from './inbox.ts'
 import { READER_PREFIXES, readerEvents, readerSession, readerStore } from './readers.ts'
 import { ACCESS_SESSION, accessEvents, foldAccess, startingAccess, underPaths, type AccessState, type RenameLines } from './access.ts'
 import { attachmentNotFound, createFileTables, Files } from './files.ts'
-import { createdBy, emptySchedules, foldSchedules, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
+import { createdBy, emptySchedules, foldSchedules, interval, nextSend, scheduleEvents, scheduleView, SCHEDULES_SESSION, storedPrincipal, timing, type Schedule, type SchedulesState } from './schedules.ts'
 import { emptySchemas, findSchema, foldSchemas, listSchemas, registering, schemaEvents, schemaView, SCHEMAS_SESSION, type SchemasState } from './schemas.ts'
 
 registerSession(ACCESS_SESSION, accessEvents)
@@ -49,13 +49,28 @@ export type Timer =
   | { name: string; dueAt: number; kind: 'run'; payload: Record<string, never>; attempt: number }
   | { name: string; dueAt: number; kind: 'deliver'; payload: Record<string, never>; attempt: number }
 
+/** How many times a timer is tried, counting a try the board was interrupted in. */
+const TIMER_TRIES = 10
+const retryName = (timer: Timer) => `${timer.name}#${timer.attempt + 1}`
+const retryAt = (timer: Timer) => Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000)
+
+const scheduleNotFound = (id: number | string) => () => notFound(`schedule not found: s${id}`, 'schedule_not_found')
+
+/** The schedule an ID names: `s12` (upstream a2.ts `scheduleAt`). */
+function scheduleAt(given: string): number {
+  const bare = given.replace(/^s{1,2}/, '')
+  const id = indexOf(bare)
+  if (id === null || id === 0) throw scheduleNotFound(bare)()
+  return id
+}
+
 /** A schedule's text as its creator sees it where it can't read (upstream a2.ts `blindSchedule`). */
 const blindSchedule = (schedule: ScheduleView, access: Access, ownActor: string): ScheduleView =>
   access.readable(schedule.channel) ? schedule : { ...schedule, text: blindText(schedule.text, ownActor) }
 import { createViewTables, Views } from './views.ts'
 import { CODES, EventsError, LOGGED, POSTED, REPLAY_MAX, SUBSCRIPTIONS_MAX, Subscriptions, type SubscribeInput } from './subscriptions.ts'
 import { seenFor, type Along, type AlongEach, type WriteContext } from './writes.ts'
-import { createTasks, LEASE_MIN_S, taskLimits } from './tasks.ts'
+import { createTasks, LEASE_MIN_S, mayReady, taskLimits } from './tasks.ts'
 import type { BoardBinding } from '@vercel/board'
 import { FULL_ACCESS } from '../upstream/server/access.ts'
 import { viaOf } from '../upstream/server/actors.ts'
@@ -69,11 +84,12 @@ import { typingCursor, typingIn, typingState } from '../upstream/server/typing.t
 import type { SyncEntrySpec } from '../upstream/server/watchers-hash.ts'
 import { pullInbox } from './watchers.ts'
 import { ADMIN_SESSION, about, adminEvents, CONTENT_EVENTS, scrubbed, type Redacted, type Redaction } from './redact.ts'
-import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, headMessages, leaseAll, matchesFor, nextDue, OWN, pull, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
+import { ack as ackMatch, dropWhere, emptyQueue, foldQueue, headMessages, leaseAll, matchesFor, nextDue, OWN, pull, pulled, revive, viewOf, watchersHash, type Pending, type QueueState, type Registration, type RegistryState } from './watchers.ts'
 import { compileWatcher } from '../upstream/server/watch-spec.ts'
 import { RemoteWatcherId } from '../upstream/contract/schemas.ts'
 import { TASK_BATCH_MAX } from '../upstream/contract/schemas.ts'
 import { feedPage, type FeedSource } from './feed-page.ts'
+import { lookUntil, Waiters } from './waits.ts'
 
 type Caller = Identity & { request: boolean; schedule?: { id: number; n: number }; via?: string }
 
@@ -299,6 +315,11 @@ export class BoardEngine {
     this.hurried.abort()
   }
 
+  /** What a claim that waits sleeps on: a task may be ready. */
+  private readonly tasksChanged = new Waiters()
+  /** What each registrant's pull that waits sleeps on: its queue changed. */
+  private readonly queueChanged = new Map<string, Waiters>()
+
   /** Whether matching is running now: one run at a time, from the stored position. */
   private matching: Promise<void> | null = null
   /** Resolves once the tables have every event the log has. */
@@ -357,7 +378,7 @@ export class BoardEngine {
       exclusive: (write) => this.exclusive(write),
       append: (events) => this.append(events),
     }
-    this.tasks = createTasks({ arm: (name, at, payload) => this.arm(name, at, { kind: 'lease.due', payload }) })
+    this.tasks = createTasks({ arm: (name, at, payload) => this.arm(name, at, { kind: 'lease.due', payload }), changed: this.tasksChanged })
     this.tasks.bind({ writes })
     this.inboxes = createInbox({ store: readerStore(storage, this.log) })
     // What any of a caller's tokens may read, and what one may now, are board()'s policy to say.
@@ -434,8 +455,14 @@ export class BoardEngine {
       const events = this.log.history({ gte: position + 1, lte: position + 500 })
       if (events.length === 0) return
       for (const event of events) await this.tables.apply(event)
+      this.applied(events)
       position = events.at(-1)!.index
     }
+  }
+
+  /** Wakes the claims that wait, now that the tables have `events`: a claim reads its tasks there, not in the log. */
+  private applied(events: readonly BoardEvent[]) {
+    if (events.some(mayReady)) this.tasksChanged.notify()
   }
 
   /** Runs `write` after every write before it: a look at the board and the append it decides are one step. */
@@ -464,10 +491,11 @@ export class BoardEngine {
     if (rows.length > 0) this.renames.landed()
     this.renames.saw(this.views.channels.renamed)
     for (const row of rows) if (!(await this.tables.applyNext(row))) await this.catchUp()
+    this.applied(rows)
     // Registered watchers, and the board's own, match it before the write answers. With none, the
     // position moves with the log: a watcher added later starts from then, not from the board's start.
     // A match that fails is the board's to note, never the write's: the write has landed.
-    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
+    if (Object.keys(this.registry.byOwner).length > 0 || this.ownRegistration()) await this.matchOrNote()
     else if (rows.length > 0) this.storage.sql.exec("update bx_state set data = ? where key = 'watch-position'", String(rows.at(-1)!.index))
     // MCP Events' subscriptions, likewise: a post or a claim each wants is queued before the write answers.
     try {
@@ -559,6 +587,7 @@ export class BoardEngine {
 
   private saveQueue(owner: string, state: QueueState) {
     this.storage.sql.exec('insert into bx_queues (owner, data) values (?, ?) on conflict (owner) do update set data = excluded.data', owner, JSON.stringify(state))
+    this.queueChanged.get(owner)?.notify()
   }
 
   /** Folds a queue event, first keeping an item the queue gives up on as a dead letter. */
@@ -587,7 +616,7 @@ export class BoardEngine {
   /**
    * How the board's bookkeeping stands, for an operator: each queue with work in it, what the
    * queues gave up on, the latest failure, and its timers. A timer past due by more than a
-   * minute means the alarm isn't running it.
+   * minute, when the alarm isn't at work on them, means it isn't running it.
    */
   health(now = Date.now()): Health {
     const queues = this.storage.sql
@@ -605,7 +634,7 @@ export class BoardEngine {
       queues,
       dead: { count: Number(dead?.count ?? 0), latest: dead?.at ? new Date(Number(dead.at)).toISOString() : null },
       failures: { kept: this.failures().length, latest: latest ? { at: latest.at, queue: latest.queue, error: latest.error } : null },
-      timers: { count: Number(timers?.count ?? 0), next: timers?.next ? new Date(Number(timers.next)).toISOString() : null, late: Number(timers?.late ?? 0) },
+      timers: { count: Number(timers?.count ?? 0), next: timers?.next ? new Date(Number(timers.next)).toISOString() : null, late: this.alarmRunning ? 0 : Number(timers?.late ?? 0) },
     }
   }
 
@@ -746,6 +775,16 @@ export class BoardEngine {
     }
     run.then(done, done)
     return run
+  }
+
+  /** Matches, or notes why it couldn't. What it missed is matched the next time, so the pulls that wait are woken to try. */
+  private async matchOrNote(): Promise<void> {
+    try {
+      await this.match()
+    } catch (error) {
+      this.noteFailure('(matching)', 'all', 1, error)
+      for (const waiting of this.queueChanged.values()) waiting.notify()
+    }
   }
 
   /**
@@ -1395,7 +1434,7 @@ export class BoardEngine {
     })
   }
 
-  // --- Schedules (upstream a2.ts schedule, schedules, cancelSchedule, and schedules.ts) ---
+  // --- Schedules (upstream a2.ts schedule, schedules, updateSchedule, cancelSchedule, and schedules.ts) ---
 
   /** The schedules `visible` lets the caller see, as a query narrows them (upstream schedules.ts `list`). */
   /**
@@ -1432,10 +1471,18 @@ export class BoardEngine {
     }
   }
 
+  /** Whether the alarm is running what's due: `health` calls no timer late meanwhile. */
+  private alarmRunning = false
+
   /** Arms a timer, once for its name, and sets the alarm to the earliest. */
   private arm(name: string, dueAt: number, what: Pick<Timer, 'kind' | 'payload'>, attempt = 1) {
     this.storage.sql.exec('insert or ignore into bx_timers (name, due_at, kind, payload, attempt) values (?, ?, ?, ?, ?)', name, dueAt, what.kind, JSON.stringify(what.payload), attempt)
     void this.rearm()
+  }
+
+  /** Arms a schedule's next send, if it has one: `dueSend` skips a timer that doesn't match the schedule as it is then. */
+  private armSend(name: string, { id, sent, next }: Schedule) {
+    if (next !== null) this.arm(name, next, { kind: 'schedule.due', payload: { id, n: sent, at: next } })
   }
 
   /** Sets the alarm to the earliest timer, or clears it when there's none. */
@@ -1445,11 +1492,39 @@ export class BoardEngine {
     else await this.storage.setAlarm(Number(row.due))
   }
 
-  /** The timers due by `now`, taken off the table: the alarm runs each. */
-  takeDue(now: number): Timer[] {
+  /** The timers due by `now`, still on the table: the alarm starts each as it comes to it. */
+  dueTimers(now: number): Timer[] {
     const rows = this.storage.sql.exec<{ name: string; due_at: number; kind: string; payload: string; attempt: number }>('select * from bx_timers where due_at <= ? order by due_at', now).toArray()
-    for (const row of rows) this.storage.sql.exec('delete from bx_timers where name = ?', row.name)
+    this.alarmRunning = true
     return rows.map((row) => ({ name: row.name, dueAt: Number(row.due_at), kind: row.kind, payload: JSON.parse(row.payload), attempt: Number(row.attempt) }) as Timer)
+  }
+
+  /**
+   * Swaps a due timer for its next try, in one write, before it runs: a board that's interrupted
+   * while it runs tries it again, and an interruption counts as a try. Its own name is free from
+   * here, so what's armed under it meanwhile isn't lost. False when there's nothing to run: it's
+   * out of tries, or it was a try of one that has since run again and finished.
+   */
+  startTimer(timer: Timer): boolean {
+    const taken = this.storage.sql.exec('delete from bx_timers where name = ? returning name', timer.name).toArray()
+    if (taken.length === 0) return false
+    if (timer.attempt > TIMER_TRIES) {
+      this.gaveUp(timer)
+      return false
+    }
+    this.arm(retryName(timer), retryAt(timer), timer, timer.attempt + 1)
+    return true
+  }
+
+  /** A started timer whose work is done, or put off with `later`: it isn't tried again. */
+  endTimer(timer: Timer) {
+    this.storage.sql.exec('delete from bx_timers where name = ?', retryName(timer))
+  }
+
+  /** The alarm ran all it had due: sets the next. */
+  async alarmDone() {
+    this.alarmRunning = false
+    await this.rearm()
   }
 
   /** A timer put off until `at`, not failed: its tries don't count up. */
@@ -1467,13 +1542,21 @@ export class BoardEngine {
     return this.files.bytes()
   }
 
-  /** A timer that failed, armed again a little later, up to 10 tries (as A2 retries a consumer). */
-  retry(timer: Timer) {
-    if (timer.attempt >= 10) {
-      console.error(`[bordeaux] gave up on ${timer.name} after ${timer.attempt} tries`)
+  /** A started timer that failed: its next try waits from now, up to 10 tries (as A2 retries a consumer). */
+  failTimer(timer: Timer) {
+    if (timer.attempt < TIMER_TRIES) {
+      this.storage.sql.exec('update bx_timers set due_at = ? where name = ?', retryAt(timer), retryName(timer))
       return
     }
-    this.arm(`${timer.name}#${timer.attempt + 1}`, Date.now() + Math.min(1000 * 2 ** timer.attempt, 3_600_000), timer, timer.attempt + 1)
+    this.endTimer(timer)
+    this.gaveUp(timer)
+  }
+
+  /** Says a timer won't be tried again, where an operator looks (`bdx health`). */
+  private gaveUp(timer: Timer) {
+    console.error(`[bordeaux] gave up on ${timer.name} after ${TIMER_TRIES} tries`)
+    const [queue, id] = timer.kind === 'schedule.due' ? ['(schedules)', `s${timer.payload.id}`] : ['(timers)', timer.name]
+    this.noteFailure(queue, id, TIMER_TRIES, new Error(`gave up after ${TIMER_TRIES} tries`))
   }
 
   async schedule(caller: Caller, parsed: In<'schedule'>): Promise<Out<'schedule'>> {
@@ -1512,7 +1595,7 @@ export class BoardEngine {
         },
       ])
       const created = this.scheduleState.byId[row!.index]!
-      if (created.next !== null) this.arm(`first-${created.id}-${created.sent}`, created.next, { kind: 'schedule.due', payload: { id: created.id, n: created.sent, at: created.next } })
+      this.armSend(`first-${created.id}-${created.sent}`, created)
       return { schedule: scheduleView(created, this.views.actors) }
     })
   }
@@ -1530,12 +1613,44 @@ export class BoardEngine {
     return { schedules: listed.map((schedule) => blindSchedule(schedule, principal.access, actor.id)) }
   }
 
+  /**
+   * Changes a pending repeating schedule's interval in place: the next send moves to now plus
+   * `every`, and the same `every` changes nothing. Only its creator may, while they can post there
+   * (upstream schedules.ts `update`).
+   */
+  async updateSchedule(caller: Caller, { id: given, every: asked }: In<'updateSchedule'>): Promise<Out<'updateSchedule'>> {
+    const id = scheduleAt(given)
+    const { access } = caller.principal
+    const missing = scheduleNotFound(id)
+    return this.exclusive(async () => {
+      if (!this.scheduleState.byId[id]) throw missing()
+      const [{ channel }] = (await this.placed([this.scheduleState.byId[id]])) as [Schedule]
+      // Δ Read after the await, since the alarm doesn't wait for this lock and may have ended it
+      // meanwhile. Nothing awaits from here to the append, so upstream's second check isn't needed.
+      const schedule = { ...this.scheduleState.byId[id]!, channel }
+      const answer = (now: Schedule) => ({ schedule: blindSchedule(scheduleView({ ...now, channel }, this.views.actors), access, caller.actor.id) })
+      if (!createdBy(schedule, caller)) {
+        if (!access.readable(channel)) throw missing()
+        throw forbidden('only its creator may update a schedule')
+      }
+      if (Object.keys(schedule.labels).length > 0) authorize(access, 'label', channel)
+      if (schedule.next === null) throw new HttpError(409, 'schedule_ended', 'this schedule is already done or canceled')
+      if (schedule.every === null) throw badRequest('only repeating schedules have an `every` interval to update')
+      const every = interval(asked)
+      if (every === schedule.every) return answer(schedule)
+      const next = Date.now() + every
+      if (schedule.until !== null && next > schedule.until) throw badRequest('the schedule stops before its next send')
+      const [row] = this.appendSchedules([{ type: 'schedule.updated', payload: { id, by: caller.author, every, next } }])
+      const updated = this.scheduleState.byId[id]!
+      this.armSend(`update-${id}-${row!.index}`, updated)
+      return answer(updated)
+    })
+  }
+
   /** Its creator may cancel it while they can post there, and so may `manage` in its channel (upstream schedules.ts `cancel`). */
   async cancelSchedule(caller: Caller, { id: given }: In<'cancelSchedule'>): Promise<Out<'cancelSchedule'>> {
-    const bare = given.replace(/^s{1,2}/, '')
-    const id = indexOf(bare)
-    const missing = () => notFound(`schedule not found: s${bare}`, 'schedule_not_found')
-    if (id === null || id === 0) throw missing()
+    const id = scheduleAt(given)
+    const missing = scheduleNotFound(id)
     return this.exclusive(async () => {
       if (!this.scheduleState.byId[id]) throw missing()
       const [schedule] = await this.placed([this.scheduleState.byId[id]])
@@ -1549,11 +1664,13 @@ export class BoardEngine {
 
   /**
    * What a due timer does now (upstream schedules.ts `due`): nothing for one canceled, done, or
-   * stale; a cancel when its thread is gone; or the schedule to send as its creator.
+   * stale; a cancel when its thread is gone; or the schedule to send as its creator, as it is now
+   * (a copy, taken before the thread is read: an update from then on changes the one the board keeps).
    */
   async dueSend({ id, n, at }: { id: number; n: number; at: number }): Promise<{ skip: true } | { schedule: Schedule }> {
-    const schedule = this.scheduleState.byId[id]
-    if (!schedule || schedule.next !== at || schedule.sent !== n) return { skip: true }
+    const now = this.scheduleState.byId[id]
+    if (!now || now.next !== at || now.sent !== n) return { skip: true }
+    const schedule = { ...now }
     if (schedule.re !== null) {
       const root = await this.tables.message(schedule.re)
       if (!root || root.deleted) {
@@ -1564,13 +1681,19 @@ export class BoardEngine {
     return { schedule }
   }
 
-  /** A send that went out: recorded once, and the next one armed. */
-  fired(id: number, n: number, at: number, message: number) {
-    const schedule = this.scheduleState.byId[id]
-    if (!schedule || schedule.sent !== n) return
-    const next = nextSend(schedule, n, at, Date.now())
-    this.appendSchedules([{ type: 'schedule.fired', payload: { id, n, message, next } }])
-    if (next !== null) this.arm(`next-${id}-${n + 1}`, next, { kind: 'schedule.due', payload: { id, n: n + 1, at: next } })
+  /** Whether a schedule is done or canceled. */
+  ended(id: number): boolean {
+    return this.scheduleState.byId[id]?.next == null
+  }
+
+  /** A send that went out, of the schedule as `dueSend` read it: recorded once, and the next one armed, at the time an update in between gave it. */
+  fired(read: Schedule, n: number, at: number, message: number) {
+    const { id } = read
+    if (this.scheduleState.byId[id]?.sent !== n) return
+    const next = nextSend(read, n, at, Date.now())
+    this.appendSchedules([{ type: 'schedule.fired', payload: { id, n, message, next, ...(read.updated !== undefined ? { from: read.updated } : {}) } }])
+    const now = this.scheduleState.byId[id]!
+    this.armSend(`next-${id}-${now.sent}`, now)
   }
 
   /**
@@ -2335,8 +2458,7 @@ export class BoardEngine {
       for (const [key, state] of [['access', this.access], ['schemas', this.schemaState], ['schedules', this.scheduleState]] as const)
         this.storage.sql.exec('insert into bx_state (key, data) values (?, ?) on conflict (key) do update set data = excluded.data', key, JSON.stringify(state))
       await this.catchUp()
-      for (const schedule of Object.values(this.scheduleState.byId))
-        if (schedule.next !== null) this.arm(`import-${schedule.id}-${schedule.sent}`, schedule.next, { kind: 'schedule.due', payload: { id: schedule.id, n: schedule.sent, at: schedule.next } })
+      for (const schedule of Object.values(this.scheduleState.byId)) this.armSend(`import-${schedule.id}-${schedule.sent}`, schedule)
       return { events: events.length }
     })
   }
@@ -2446,9 +2568,12 @@ export class BoardEngine {
     this.ownWatchers(caller)
     if (!this.registry.byOwner[principal.id]) throw notFound('this token has no watchers registered here', 'no_registration')
     const deadline = Date.now() + (query.wait ?? 0) * 1000
-    for (let pause = 100; ; pause = Math.min(pause * 2, 1000)) {
-      await this.match().catch((error) => this.noteFailure('(matching)', 'all', 1, error))
-      const found = await this.exclusive(async () => {
+    let changed = this.queueChanged.get(principal.id)
+    if (!changed) this.queueChanged.set(principal.id, (changed = new Waiters()))
+    // Every append matches before it answers, and what it matched lands in this queue: that wakes this.
+    const found = await lookUntil(deadline, changed, async () => {
+      await this.matchOrNote()
+      return this.exclusive(async () => {
         const state = this.queueOf(principal.id)
         const now = Date.now()
         // Each where its message is now: a rename since it matched moved it, and who may have it is asked of that path.
@@ -2456,11 +2581,10 @@ export class BoardEngine {
         const { events, matches } = pull(state, { access: principal.access, limit: query.limit ?? 10, now, channelsNow })
         for (const event of events) this.settle(principal.id, state, event)
         if (events.length > 0) this.saveQueue(principal.id, state)
-        return matches
+        return matches.length > 0 ? { found: matches } : { due: nextDue(state, now, pulled) }
       })
-      if (found.length > 0 || Date.now() >= deadline) return { matches: found }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(pause, Math.max(0, deadline - Date.now()))))
-    }
+    })
+    return { matches: found ?? [] }
   }
 
   async ack(caller: Caller, { id, ...body }: In<'ack'>): Promise<Out<'ack'>> {
