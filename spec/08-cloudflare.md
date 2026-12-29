@@ -218,7 +218,8 @@ now answers those waits and resets the board (see "Deploys").
   the bytes exist it answers 409 `not_uploaded`. Like upstream's `local()`, the optional
   `sha256` isn't checked (the spike).
 - **Downloads.** `attachment` is authorized in the DO, which streams the R2 object back to
-  board() over RPC.
+  board() over RPC. With a `Range` (since 0.89.0) it reads only that part from R2, and for a range
+  past the end it reads nothing.
 - **Deletes.** Deleting a message hides its files. The bytes are deleted only by
   `bdx gc`, which removes unreferenced attachments that are more than 30 days old. This is
   **Δ**: upstream never deletes bytes. **As built:** see

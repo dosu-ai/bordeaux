@@ -1045,9 +1045,14 @@ export function createBoardClient(options: ClientOptions) {
         signal.removeEventListener('abort', stop)
       }
     },
-    /** An attachment's bytes, as the board serves them: `content-type` is the file's type. */
-    download: (id: string, opts: { signal?: AbortSignal } = {}) =>
-      raw('GET', `/attachments/${encodeURIComponent(id)}`, opts.signal ? { signal: opts.signal } : {}),
+    /**
+     * An attachment's bytes, as the board serves them: `content-type` is the file's type. With
+     * `range` (a `Range` header, as a browser sends one: `bytes=0-1023`), a 206 with the part it
+     * asks for and its `content-range`, which a proxy for a video player hands on as it is; a
+     * range with none of the file's bytes throws a 416 `range_not_satisfiable`.
+     */
+    download: (id: string, opts: { signal?: AbortSignal; range?: string } = {}) =>
+      raw('GET', `/attachments/${encodeURIComponent(id)}`, { ...(opts.range ? { headers: { range: opts.range } } : {}), ...(opts.signal ? { signal: opts.signal } : {}) }),
     /**
      * `revision` is the message's as you read it: if it's been edited or deleted since, nothing
      * changes, and it throws a 409 `revision_conflict`.

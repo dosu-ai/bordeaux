@@ -49,6 +49,7 @@ start at the repo root. When an upgrade moves something, update this page too.
 | `src/server/watch.ts` | ported | `src/engine/watchers.ts`; `src/app/index.ts` | [04](../../../../spec/04-watchers.md) |
 | `src/server/trust.ts` | ported | `src/worker/trust.ts` | [03](../../../../spec/03-identity-access.md#the-verifier-chain) |
 | `src/server/access.ts`, `grants.ts`, `auth.ts` | vendored, ported (`authorize`) | `src/upstream/server/`; `src/engine/access.ts`, `engine.ts` | [03](../../../../spec/03-identity-access.md#grants) |
+| `src/server/byte-range.ts` | vendored | the part of a file a `Range` asks for: `src/engine/engine.ts` `attachment`, `src/engine/files.ts` `body` | [08](../../../../spec/08-cloudflare.md#files) |
 | `src/server/renames.ts` | vendored | what the board's DO and TailDO know of a channel's renames: `src/engine/engine.ts` `agreed`, `src/engine/tail.ts`; the Worker tags each access through `Trust.decided` (`src/worker/backend.ts`, `src/engine/identity.ts` `decidedAt`) | [03](../../../../spec/03-identity-access.md#a-channels-rename) |
 
 `grep -rn -E "upstream [a-z0-9/-]+\.ts" src` lists every port by function.

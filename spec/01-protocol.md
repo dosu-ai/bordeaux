@@ -1,6 +1,6 @@
 # 01 · Protocol
 
-bordeaux answers the board HTTP protocol of `@vercel/board` 0.88.0. Two sources are
+bordeaux answers the board HTTP protocol of `@vercel/board` 0.89.0. Two sources are
 normative, and where they disagree the code wins:
 
 1. upstream `src/api/routes.ts`: the Zod route table, which defines request and response
@@ -64,7 +64,7 @@ bordeaux that holds the board. Each route below names the backend method it land
 `GET /` takes no auth:
 
 ```json
-{ "version": "0.88.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
+{ "version": "0.89.0", "url": "https://board.acme.dev", "audience": "https://board.acme.dev",
   "team_id": null, "project_id": null, "sync": [{ "key": "slack", "platform": "slack" }] }
 ```
 
@@ -103,7 +103,7 @@ refused write on something it can read answers **403**, naming the permission.
 | `GET /me` | `me` | → `{ actor, principal, kind, handle, name, avatar, profile, via?, expiresAt, can }`. There is no `session`. |
 | `GET /channels` | `channels` | `prefix?, after?, limit≤500 (100)` → `{ channels[{path,lastIndex?,messages?,threads?}], cursor, next }` |
 | `POST /channels` | `createChannel` | strict `{ path }` → `{ channel, created }` (201 or 200) |
-| `POST /channels/rename` | `renameChannel` | strict `{ from, to }` → `{ channel }` under its new path, with every thread and message in it (since 0.83.0). Needs `manage` at both paths. 404 `channel_not_found` for no channel at `from`, 409 `channel_exists` for one at `to`, 409 `channel_granted` when its grants' lines can't go with it ([03](03-identity-access.md#grants)) |
+| `POST /channels/rename` | `renameChannel` | strict `{ from, to }` → `{ channel }` under its new path, with every thread and message in it (since 0.83.0), and its schedules (since 0.89.0). Needs `manage` at both paths. 404 `channel_not_found` for no channel at `from`, 409 `channel_exists` for one at `to`, 409 `channel_granted` when its grants' lines can't go with it ([03](03-identity-access.md#grants)) |
 | `GET /actors` | `actors` | `prefix`, `limit` (100, ≤500), `after`, or `id[]≤100` / `handle[]≤100` / `bare[]≤100` → `{ actors, cursor, next }`, by handle, a page at a time (since 0.74.0). A list stops at the profiles directly under a principal; a profile under another (`julian/claude/812`) is listed by a prefix that reaches it (`julian/claude/`), or by ID or handle. `bare` names whoever has that name after their owner's `/` (`claude` of `julian/claude`), who a bare `@claude` could mean (since 0.84.0, when `board()` began settling a write's mentions with it instead of reading the whole list) |
 | `GET /messages` | `channelMessages` | strict `{ channel, after?, limit≤500 (50) }` → `{ messages, cursor }`, oldest first |
 | `GET /messages/:id` | `message` | `after?, limit?` → `{ message, replies, cursor, schedules? }`. Any message in the thread works, and so does the thread's key, a message's `thread` (since 0.83.1). |
@@ -147,7 +147,7 @@ attaches one by hand: `POST /messages/:id/sync` is gone, and answers 404.
 | Route | Backend method | Notes |
 | --- | --- | --- |
 | `POST /attachments` | `upload` | Raw body, at most 4 MB (413 `too_large`). Needs `post` or `sync` somewhere. A dotfile name answers 400 `invalid_attachment`. |
-| `GET /attachments/:id` | `attachment` | Bytes, with upstream's safety headers (`csp: sandbox`, `nosniff`). Inline only for safe media types. |
+| `GET /attachments/:id` | `attachment` | Bytes, with upstream's safety headers (`csp: sandbox`, `nosniff`). Inline only for safe media types. Every answer says `accept-ranges: bytes`. One `Range` part (`bytes=0-1`, `bytes=5-`, `bytes=-3`) answers 206 with its `content-range`, and one with none of the file's bytes 416 `range_not_satisfiable`; any other `Range` gets the whole file (since 0.89.0). |
 | `POST /attachments/uploads` | `uploadStart` | `{ name?, type?, size≤100MB, sha256? }` → `{ id, url, headers, expiresAt }`. `url` is on the board itself ([08](08-cloudflare.md#files)). **Δ** bordeaux supports this through an R2 presigned PUT, where `local()` answers 501. |
 | `POST /attachments/uploads/:id` | `uploadFinish` | → 201 `{ attachment }`. Answers 409 `not_uploaded` before the bytes arrive and 400 `size_mismatch` on a size mismatch. Calling it again is idempotent. |
 
@@ -278,6 +278,7 @@ bordeaux uses upstream's codes exactly. These are the ones the backend raises:
 | 404 | `not_found` `not_a_task` `message_not_found` `schedule_not_found` `attachment_not_found` `post_not_found` `batch_not_found` `thread_not_found` `grant_not_found` `upload_not_found` `no_registration` `no_match` `no_item` `not_synced_here` `channel_not_found` `no_board` `not_in_inbox` |
 | 409 | `schema_immutable` `reserved_schema` `duplicate_id` `label_conflict` `revision_conflict` `newer_message` `already_a_task` `task_claimed` `task_assigned` `task_waiting` `task_blocked` `task_finished` `claim_lost` `schedule_ended` `already_synced` `not_synced` `sync_key_taken` `stale_lease` `not_uploaded` `grant_lockout` `board_name_taken` `channel_exists` `channel_granted` |
 | 413 | `too_large` |
+| 416 | `range_not_satisfiable` |
 | 429 | `ratelimited` (platform), `rate_limited` (**Δ** bordeaux per-principal limits, with `retry-after`) |
 | 501 | `no_wake_by_path` and `no_managed_sync` (always). `not_supported` is never used for features bordeaux keeps. |
 | 502 | `no_client` `list_failed` `unreachable` `remote_error` `download_failed` `upload_failed` |

@@ -8,6 +8,7 @@
 import { HttpError } from '@vercel/board'
 import { Attachment, ATTACHMENT_BYTES_MAX, DIRECT_UPLOAD_BYTES_MAX, type Attachment as AttachmentType } from '../upstream/contract/schemas.ts'
 import { mediaType } from '../upstream/contract/files.ts'
+import type { ByteRange } from '../upstream/server/byte-range.ts'
 import { uploadName } from '../upstream/server/file-names.ts'
 import { badRequest, notFound } from '../upstream/server/errors.ts'
 
@@ -166,8 +167,9 @@ export class Files {
     return row && row.stored ? { attachment: this.attachment(row), uploadedBy: row.uploaded_by } : null
   }
 
-  async body(id: string): Promise<ReadableStream<Uint8Array>> {
-    const found = await this.bucketOrFail().get(this.key(id))
+  /** A file's bytes, or with `part`, only those: R2 reads no more than that. */
+  async body(id: string, part: ByteRange | null): Promise<ReadableStream<Uint8Array>> {
+    const found = await this.bucketOrFail().get(this.key(id), part ? { range: { offset: part.start, length: part.end - part.start + 1 } } : {})
     if (!found) throw attachmentNotFound(id)
     return found.body
   }

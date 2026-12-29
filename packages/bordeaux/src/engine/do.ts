@@ -613,8 +613,10 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
       if (error.asked) this.engine.noteFailure('(schedules)', `s${id}`, timer.attempt, error)
       return this.engine.later(timer, Date.now() + 5 * 60_000)
     }
-    // GitHub may have taken a while to answer: a schedule canceled meanwhile doesn't send.
-    if (this.engine.ended(id)) return
+    // GitHub may have taken a while to answer: a schedule canceled meanwhile doesn't send, and one
+    // whose channel was renamed meanwhile starts its thread where the channel is now.
+    const channel = this.engine.startsIn(id)
+    if (channel === null) return
     if (!principal) return this.engine.endSchedule(id, 'revoked')
     const handle = binding.handle({ identity: { ...schedule.as, principal }, origin: { via: { kind: 'schedule', id }, schedule: { id, n } } })
     // A retry after the post landed gets the same ID, so the board hands back the message it already posted.
@@ -626,7 +628,7 @@ export class BoardDO extends DurableObject<BordeauxEnv> {
       ...(schedule.attachments.length ? { attachments: schedule.attachments.map((file) => file.id) } : {}),
     }
     try {
-      const posted = schedule.re === null ? await handle.post(schedule.channel, input) : await handle.reply(ref(schedule.re), input)
+      const posted = schedule.re === null ? await handle.post(channel, input) : await handle.reply(ref(schedule.re), input)
       this.engine.fired(schedule, n, at, indexOf(posted.id)!)
     } catch (error) {
       const refused = error instanceof BoardError || error instanceof HttpError ? error : null

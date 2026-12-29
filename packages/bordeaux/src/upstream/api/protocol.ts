@@ -220,7 +220,12 @@ export type Protocol = {
    */
   createSchema: { input: Input<typeof SchemaBody>; output: { schema: SchemaView; created: boolean } }
   upload: { input: { data: Uint8Array; name: string | null; type: string | null }; output: { attachment: Attachment } }
-  attachment: { input: Id; output: { attachment: Attachment; data: Uint8Array | ReadableStream<Uint8Array> } }
+  /**
+   * A file's bytes: all of them, or with `range` (a `Range` header, as a request sends it), the part
+   * it asks for when the backend reads only that part from storage, which `range` in the output says.
+   * A backend may give the whole file for any `range`: board() then serves the part from it.
+   */
+  attachment: { input: Id & { range?: string }; output: { attachment: Attachment; data: Uint8Array | ReadableStream<Uint8Array>; range?: { start: number; end: number } } }
   /** A direct upload's ticket: where to `PUT` a file too big for `upload`. 501 `no_direct_uploads` when the blob store can't sign one. */
   uploadStart: { input: Input<typeof UploadStartBody>; output: UploadTicket }
   /** The attachment, once the bytes are in the store: 409 `not_uploaded` before. Finishing one twice answers the same. */

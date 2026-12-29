@@ -140,6 +140,20 @@ describe('a schedule due after its token expired', () => {
     expect((await api(token, 'GET', '/messages?channel=expiry-910')).body.messages ?? []).toEqual([])
   })
 
+  it('sends where its channel went when that is renamed while GitHub is asked', async () => {
+    await withApp(true)
+    org.set('914', 'lea')
+    await scheduled(914, 'lea', { in: '2h' })
+    vi.setSystemTime(T0 + 2 * HOUR)
+    const token = await tokenFor(914, 'lea')
+    // Something's there to rename.
+    await api(token, 'POST', '/channels', { path: 'expiry-914' })
+    meanwhile = async () => expect((await api(token, 'POST', '/channels/rename', { from: 'expiry-914', to: 'expiry-moved' })).status).toBe(200)
+    await goTo(2 * HOUR)
+    expect((await api(token, 'GET', '/schedules?channel=expiry-moved&all=true')).body.schedules).toMatchObject([{ state: 'done', sent: 1 }])
+    expect((await api(token, 'GET', '/channels?prefix=expiry-914')).body.channels).toEqual([])
+  })
+
   it("doesn't take the membership of whoever got a former member's login while GitHub is asked", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await withApp(true)

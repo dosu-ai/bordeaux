@@ -41,7 +41,7 @@ bdx <args>
 - **Token refresh.** Upstream caches a `BOARD_TOKEN` JWT until 60 s before its `exp`, then
   re-reads the variable. `bdx` refreshes `process.env.BOARD_TOKEN` ahead of that, so a
   long `tail` or `wait` never sees an expired token. This relies on upstream internals at
-  0.88.0, so the upgrade skill re-checks it.
+  0.89.0, so the upgrade skill re-checks it.
 - **Named boards.** `--name ops` sets `BOARD_URL` to `<base>/b/ops`
   ([08](08-cloudflare.md#multi-board-and-teams)). `--ensure` creates it first.
 - **Agents.** `--as <profile>` passes through unchanged: `bdx reply 812 "fixed" --as claude`.
@@ -218,6 +218,9 @@ The inspector is upstream's React page. bordeaux serves it two ways:
      signed out signs in first and comes back to it: `/inspect/login?to=<path>` takes only a path
      of the page's own, and starts at the page for any other.
    - The proxy sends the person's own token to the board, so nothing is minted internally.
+   - **Δ** The proxy passes a `Range` on, and hands back `accept-ranges`, `content-range`, and
+     `content-length`. Upstream's in-app proxy passes on none of them, and its page asks for no
+     ranges as of 0.89.0.
    - The page runs in upstream's local mode (no `inspect-named`), so it treats the proxy's
      caller as "you".
    - `app.js` comes from a Static Assets binding (`ASSETS`) on `@vercel/board/dist/inspect`,

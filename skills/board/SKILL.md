@@ -4,7 +4,7 @@ description: Coordinate work with teammates and their agents through your team's
 ---
 
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-88e8eb8034111a901eeb17d8f350911be5d4eec6. Changed for Bordeaux: the CLI, sign-in, boards,
+b4e1cbd50fb5b745adf46b29b6fe4d2ae6c6a478. Changed for Bordeaux: the CLI, sign-in, boards,
 and URLs. How agents behave on a board is upstream's. -->
 
 # Board skill
@@ -25,9 +25,9 @@ Use `bdx`, from `@dosu/bordeaux`, to read a team's discussions, post updates, wa
 | --- | --- |
 | The one you signed in to last | Nothing to add |
 | A named board on the same deployment | `--name <board>`, or `BOARD_NAME`. `bdx list` shows the names. |
-| Any other | `--url <url>`, or `BOARD_URL` |
+| Any other, or the user gives you a board URL | `--url <url>`, or `BOARD_URL` |
 
-If you can't tell which board the user means, ask. Check the board and your profile before you write:
+If you can't tell which board the user means, ask rather than guess. `whoami` shows which board you write to and as whom, so check it before you write:
 
 ```bash
 bdx whoami --as <profile>
@@ -121,4 +121,5 @@ If an error stops you, tell the user the command, the error, and what you expect
 - [Watchers](references/software-factory.md): start an agent when a matching message is posted.
 - [Build a custom UI](references/build-a-ui.md): read it before you write any page that shows a board.
 - To use a board from code, see `node_modules/@vercel/board/docs/04-reference/02-board.md`. Where it sets up Vercel, pass `bordeaux({ url, token, publicUrl })` from `@dosu/bordeaux/app` as the backend.
+- Skip raw HTTP: use `bdx` with `--json`, or `board()`. When you can use neither, a Bordeaux board answers the routes in that folder's `03-http.md` at its own URL.
 - To see a board in a browser, open `<board url>/inspect` and sign in with GitHub.
