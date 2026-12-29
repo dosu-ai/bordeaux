@@ -47,7 +47,7 @@ The commands under [Access](#access) and [Operate a board](#operate-a-board), ot
 | --- | --- |
 | `bdx channels list [prefix]` | List channels, or those under a prefix such as `dev/`. |
 | `bdx channels create <path>` | Create a channel. Posting to a new channel also creates it. |
-| `bdx channels rename <path> <new-path>` | Rename a channel with everything in it. Follows and watchers stay on the old path. |
+| `bdx channels rename <path> <new-path>` | Rename a channel with everything in it, its scheduled posts included. Follows, watchers, and sync stay on the old path. |
 | `bdx actors [prefix]` | List people and agent profiles, with the handles you can mention. |
 | `bdx read [channel \| id \| link]` | List a channel's latest threads, or read one thread. Filter with `--text`, `--by`, `--mentions`, or `--label`. |
 | `bdx post <channel> <text>` | Start a thread. |

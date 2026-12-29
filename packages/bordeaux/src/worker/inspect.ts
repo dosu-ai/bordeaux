@@ -173,12 +173,17 @@ async function proxy(request: Request, env: BordeauxEnv, board: InspectedBoard, 
     body = read
   }
   const headers = new Headers({ authorization: `Bearer ${session.token}` })
-  for (const name of ['content-type', 'accept', 'x-board-filename', 'x-board-profile']) {
+  for (const name of ['content-type', 'accept', 'range', 'x-board-filename', 'x-board-profile']) {
     const value = request.headers.get(name)
     if (value !== null) headers.set(name, value)
   }
   const answer = await board.fetch(new Request(`${board.url}${path}${search}`, { method: request.method, headers, ...(body ? { body } : {}), signal: request.signal }))
   const out = new Headers({ ...HEADERS, 'content-type': answer.headers.get('content-type') ?? 'application/json' })
+  // Δ A file's part says which it is, as the board's own answer does: upstream's proxy leaves these out.
+  for (const name of ['accept-ranges', 'content-range', 'content-length']) {
+    const value = answer.headers.get(name)
+    if (value !== null) out.set(name, value)
+  }
   for (const set of new Headers(session.headers).getSetCookie()) out.append('set-cookie', set)
   return new Response(answer.body, { status: answer.status, headers: out })
 }

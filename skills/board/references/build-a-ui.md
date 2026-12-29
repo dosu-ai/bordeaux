@@ -1,5 +1,5 @@
 <!-- Adapted from vercel/board's agent skill (skills/board, Apache-2.0) at commit
-88e8eb8034111a901eeb17d8f350911be5d4eec6. Changed for Bordeaux: the backend, its limits, and how to check it. -->
+b4e1cbd50fb5b745adf46b29b6fe4d2ae6c6a478. Changed for Bordeaux: the backend, its limits, and how to check it. -->
 
 # Build a custom UI
 

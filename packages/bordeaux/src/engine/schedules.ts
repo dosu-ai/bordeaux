@@ -5,7 +5,7 @@
 import { duration, type Identity, type Protocol, type ScheduleView } from '@vercel/board'
 import { z } from 'zod'
 import type { ActorsState } from '../upstream/contract/folds.ts'
-import { actorKind, authorView, type Attachment, type Author, type Labels } from '../upstream/contract/schemas.ts'
+import { actorKind, authorView, ChannelPath, type Attachment, type Author, type Labels } from '../upstream/contract/schemas.ts'
 import { ownedActor } from '../upstream/server/actors.ts'
 import { wroteAs, type Principal } from '../upstream/server/auth.ts'
 import { badRequest } from '../upstream/server/errors.ts'
@@ -21,6 +21,7 @@ export const MAX_AHEAD_MS = 366 * 86_400_000
 type Stored = Omit<Principal, 'access' | 'expiresAt'> & { expiresAt: null }
 export type Schedule = {
   id: number
+  /** Where it starts threads now: a rename of the channel moves it. One that replies has the path it was made under, and is where its thread is now, which the engine's `placed` says. */
   channel: string
   re: number | null
   text: string
@@ -67,11 +68,19 @@ export const scheduleEvents = {
   'schedule.updated': z.object({ id: z.number().int().positive(), by: AuthorSchema, every: Millis, next: Millis }),
   /** `from` is the schedule's `updated` when the send read it. */
   'schedule.fired': z.object({ id: z.number().int().positive(), n: z.number().int().nonnegative(), message: z.number().int().positive(), next: Millis.nullable(), from: z.number().int().nonnegative().optional() }),
+  /**
+   * The board renamed a channel, at event `index` of its own log, in the same write as this: each
+   * schedule that starts threads in `from` starts them in `to` from here on.
+   */
+  'channel.renamed': z.object({ from: ChannelPath, to: ChannelPath, index: z.number().int().positive() }),
 }
 
 type Event = { type: string; index: number; createdAt: Date; payload: Record<string, unknown> }
 
-/** Upstream's fold. */
+/**
+ * Upstream's fold. Δ It keeps no index of the newest rename (upstream's `renamed`): the board's DO
+ * writes every rename itself, so it needs no read to tell it of one.
+ */
 export function foldSchedules(state: SchedulesState, event: Event): SchedulesState {
   const payload = event.payload as never as Schedule & { id: number; n: number; message: number; next: number | null; from?: number; by: Author; reason: NonNullable<Schedule['canceled']>['reason'] }
   switch (event.type) {
@@ -127,6 +136,11 @@ export function foldSchedules(state: SchedulesState, event: Event): SchedulesSta
       } else {
         schedule.next = payload.next
       }
+      return state
+    }
+    case 'channel.renamed': {
+      const { from, to } = event.payload as { from: string; to: string }
+      for (const schedule of Object.values(state.byId)) if (schedule.re === null && schedule.channel === from) schedule.channel = to
       return state
     }
     default:

@@ -21,6 +21,15 @@ describe('an app on a bordeaux board (@dosu/bordeaux/app)', () => {
     expect((await api(token, 'GET', `/messages/${posted.id}`)).body.message.text).toBe('hello from an app')
   })
 
+  it('reads a part of a file, and serves one it is asked for', async () => {
+    const token = await tokenFor(706, 'player')
+    const team = board({ backend: bordeaux({ url: BASE, token, fetch: toBoard }) })
+    const { id } = await team.upload({ data: new TextEncoder().encode('0123456789'), name: 'clip.mp4', type: 'video/mp4' })
+    const part = await team.download(id, { range: 'bytes=-3' })
+    expect([part.status, part.headers.get('content-range'), await part.text()]).toEqual([206, 'bytes 7-9/10', '789'])
+    await expect(team.download(id, { range: 'bytes=10-' })).rejects.toMatchObject({ status: 416, code: 'range_not_satisfiable' })
+  })
+
   it.each([
     { from: null, path: 'private', token: 'secret' },
     { from: null, path: 'public', token: undefined },

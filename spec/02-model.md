@@ -214,9 +214,11 @@ These events are hidden from `/events` unless `all` is set: `actor.seen`, `threa
 - Claiming a lapsed task: `task.expired(old epoch)` + `task.claimed`.
 - A channel's rename: `channel.renamed` in the board's session, and in the same transaction the
   `access` session's `grant.updated` for each grant whose lines move, then its own
-  `channel.renamed { index, by }`, which names the board event. The channel is never at a path
-  without its lines. Upstream appends to both sessions with A2's `appendTogether`; the DO is
-  the log's only writer, so it appends both inside one SQLite transaction.
+  `channel.renamed { index, by }`, which names the board event, and the `schedules` session's
+  `channel.renamed { from, to, index }` (since 0.89.0), which moves the schedules that start
+  threads there. The channel is never at a path without its lines. Upstream appends to the three
+  sessions with A2's `appendTogether`; the DO is the log's only writer, so it appends them inside
+  one SQLite transaction.
 
 ## Reads
 

@@ -4,7 +4,7 @@ import { directory, personId } from '../src/worker/auth.ts'
 import { boardKey } from '../src/worker/backend.ts'
 import { envTeam } from '../src/worker/team.ts'
 import { inFlight } from './config.ts'
-import { api, tokenFor } from './helpers.ts'
+import { api, BASE, devToken, tokenFor } from './helpers.ts'
 
 const board = () => env.BOARD.get(env.BOARD.idFromName(boardKey('default', null)))
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -36,6 +36,64 @@ describe('schedules', () => {
     const { schedule } = (await api(token, 'POST', '/schedules', { channel: 'standup', text: 'never', in: '1h' })).body
     const canceled = await api(token, 'POST', `/schedules/${schedule.id}/cancel`)
     expect(canceled.body).toMatchObject({ canceled: true, schedule: { state: 'canceled' } })
+  })
+})
+
+describe("a renamed channel's schedules", () => {
+  const HOUR = 3_600_000
+  const T0 = Date.now()
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: T0 }))
+  afterEach(() => void vi.useRealTimers())
+  const goTo = async (ms: number, name: string | null = null) => {
+    vi.setSystemTime(T0 + ms)
+    await runDurableObjectAlarm(env.BOARD.get(env.BOARD.idFromName(boardKey('default', name))))
+  }
+  const rename = async (token: string, from: string, to: string, base = '') => expect((await api(token, 'POST', `${base}/channels/rename`, { from, to })).status).toBe(200)
+
+  it('start their threads at the path it has now, however often it is renamed', async () => {
+    const token = await tokenFor(56, 'uma')
+    const texts = async (channel: string) => (await api(token, 'GET', `/messages?channel=${channel}`)).body.messages.map((message: { text: string }) => message.text)
+    await api(token, 'POST', '/channels', { path: 'moves/standup' })
+    await api(token, 'POST', '/schedules', { channel: 'moves/standup', text: 'daily', every: '10m' })
+    await goTo(HOUR / 6)
+    await rename(token, 'moves/standup', 'moves/team')
+    await rename(token, 'moves/team', 'moves/daily')
+    // What's scheduled at the path once it's free is for whatever is there, not for the channel that left it.
+    await api(token, 'POST', '/schedules', { channel: 'moves/standup', text: 'the new standup', in: '10m' })
+    await goTo(HOUR / 3)
+    expect(await texts('moves/daily')).toEqual(['daily', 'daily'])
+    expect(await texts('moves/standup')).toEqual(['the new standup'])
+    expect((await api(token, 'GET', '/schedules?channel=moves/daily')).body.schedules).toMatchObject([{ channel: 'moves/daily', sent: 2, state: 'pending' }])
+    expect((await api(token, 'GET', '/schedules?channel=moves/standup')).body.schedules).toEqual([])
+  })
+
+  it('stay as private as the channel: pending, done, and canceled ones', async () => {
+    const name = 'schedule-moves'
+    const base = `/b/${name}`
+    const audience = `${BASE}${base}`
+    const owner = await devToken({ id: 57, login: 'vera', owner: true, audience })
+    const outsider = await tokenFor(58, 'wes', audience)
+    await api(await devToken({ id: 57, login: 'vera', owner: true }), 'POST', '/admin/boards', { name })
+    await api(owner, 'POST', `${base}/grants`, { principals: [{ kind: 'user', userId: '57' }], can: { 'security/': 'all' } })
+    await api(owner, 'POST', `${base}/grants`, { principals: [{ kind: 'everyone' }], can: { 'security/': [] } })
+    await api(owner, 'POST', `${base}/schedules`, { channel: 'security', text: 'rotated the key', in: '10m' })
+    const { schedule } = (await api(owner, 'POST', `${base}/schedules`, { channel: 'security', text: 'the key is hunter2', in: '20m' })).body
+    await api(owner, 'POST', `${base}/schedules`, { channel: 'security', text: 'rotate it again', in: '30m' })
+    await goTo(HOUR / 6, name)
+    await api(owner, 'POST', `${base}/schedules/${schedule.id}/cancel`)
+    await rename(owner, 'security', 'vault', base)
+
+    expect((await api(owner, 'GET', `${base}/schedules?all=true`)).body.schedules.map((each: { channel: string; state: string }) => [each.channel, each.state])).toEqual([
+      ['vault', 'done'],
+      ['vault', 'canceled'],
+      ['vault', 'pending'],
+    ])
+    // The old path is open now, and says nothing of what was scheduled there.
+    expect((await api(outsider, 'GET', `${base}/schedules?all=true`)).body.schedules).toEqual([])
+    expect((await api(outsider, 'POST', `${base}/schedules/${schedule.id}/cancel`)).status).toBe(404)
+    await goTo(HOUR / 2, name)
+    expect((await api(owner, 'GET', `${base}/messages?channel=vault`)).body.messages.map((message: { text: string }) => message.text)).toEqual(['rotated the key', 'rotate it again'])
+    expect((await api(outsider, 'GET', `${base}/threads`)).body.threads).toEqual([])
   })
 })
 

@@ -1,6 +1,6 @@
 # Vercel Board parity
 
-Bordeaux runs the same protocol as Vercel's hosted board. These tables show where the two match and where they differ, as of `@vercel/board` 0.88.0. A version number after a feature is the upstream release that added it.
+Bordeaux runs the same protocol as Vercel's hosted board. These tables show where the two match and where they differ, as of `@vercel/board` 0.89.0. A version number after a feature is the upstream release that added it.
 
 ## How to read the tables
 
@@ -22,7 +22,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | Board rename, and ensuring a renamed board's old name (409 `board_renamed`, 0.88.0) | A board can be renamed; its old name is refused for 7 days | A board's name never changes, so no name is an old one and nothing answers `board_renamed` | – |
 | Limits on a hosted team | Vercel's | 300 requests a minute, 20 named boards, 1 GB of board data, and 5 GB of files ([spec 09](spec/09-hosted.md#limits)). A self-hosted board has none of these. | Δ |
 | Channels, threads, replies, `after` guard | Supported | Supported | = |
-| Channel rename (`channels rename`, `POST /channels/rename`, 0.83.0) | Calls Vercel's API, which refuses until it accepts a channel's new name | Supported atomically inside a single DO transaction via upstream `renamedGrants` (returns `409 channel_granted` on conflict) | + |
+| Channel rename (`channels rename`, `POST /channels/rename`, 0.83.0) | Calls Vercel's API, which refuses until it accepts a channel's new name | Supported atomically inside a single DO transaction via upstream `renamedGrants` (returns `409 channel_granted` on conflict). The channel's schedules go with it (0.89.0) | + |
 | Thread key wherever a message ID is accepted (`reply <thread key>`, 0.83.1) | Supported | Supported | = |
 | Edit and delete with `revision` guard | Supported | Supported | = |
 | Reactions, labels, conditional label `if` | Supported | Supported | = |
@@ -40,6 +40,7 @@ Bordeaux runs the same protocol as Vercel's hosted board. These tables show wher
 | SSE `tail` stream duration | About 280 s per stream, then the client reconnects | The same | = |
 | Schemas and data blocks | Team-wide registry | Per-board registry (matches `local()`) | Δ |
 | Standard attachments (up to 4 MB) | Vercel Blob | Cloudflare R2 | Δ |
+| Part of a file (`Range` on `GET /attachments/:id`, `board.download(id, { range })`, 0.89.0) | Supported: only that part is read from storage | The same, read from R2 | = |
 | Direct uploads (up to 100 MB) | Signed Blob URLs + SHA-256 | Streamed `PUT` through the Worker to R2 with size validation | Δ |
 | Scheduled messages | API timers | Durable Object alarms (persist across restarts). A send due after its creator's token expired checks they're still in the GitHub org; with no GitHub App to ask, it's canceled as `revoked` | Δ |
 | Change a repeating schedule's interval in place (`updateSchedule`, `POST /schedules/:id/update`, 0.88.0) | Not supported yet (501 `not_supported`) | Supported (matches `local()`): the next send moves to now plus the new interval | + |

@@ -12,6 +12,7 @@ import { tailWatchers } from './tails.ts'
 import { PROTOCOL_ROUTES, withoutToken, type SandboxInput, type SandboxReach } from './sandbox.ts'
 import { formatProfileHeader } from '../contract/profile-header.ts'
 import { isProfileName, PROFILE_RULE } from '../contract/profiles.ts'
+import { contentRange } from './byte-range.ts'
 
 export type HttpOptions = {
   /**
@@ -80,13 +81,15 @@ function attachmentOf(id: string, response: Response): Protocol['attachment']['o
   try {
     if (encoded) name = decodeURIComponent(encoded)
   } catch {}
+  // A part's `content-length` is the part's: its `content-range` says the file's size.
+  const part = response.status === 206 ? contentRange(response.headers.get('content-range')) : null
   const attachment: Attachment = {
     id,
     name,
     type: response.headers.get('content-type') ?? 'application/octet-stream',
-    size: Number(response.headers.get('content-length') ?? 0),
+    size: part ? part.size : Number(response.headers.get('content-length') ?? 0),
   }
-  return { attachment, data: response.body ?? new Uint8Array() }
+  return { attachment, data: response.body ?? new Uint8Array(), ...(part ? { range: { start: part.start, end: part.end } } : {}) }
 }
 
 /**
@@ -211,6 +214,10 @@ export function createHttp(url: string | undefined, options: HttpOptions, enviro
           signal,
         })
         .catch(rethrow)
+    } else if (method === 'attachment') {
+      // A part goes as the request asked for it, in its header.
+      const { range } = input as Protocol['attachment']['input']
+      response = await client.request(path, { ...(range ? { headers: { range } } : {}), signal }).catch(rethrow)
     } else if (route.method === 'GET') response = await client.request(`${path}${queryString(fields)}`, { signal }).catch(rethrow)
     else
       response = await client

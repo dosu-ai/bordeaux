@@ -21,6 +21,7 @@ import { badRequest, duplicateId, forbidden, notFound, textTooLong } from '../up
 import { indexOf, linkedIds, readableFilter, ref, toMessageFilter, verifiedRecord, view, viaOfRecord, wasRenamed, type Reader } from '../upstream/server/feed.ts'
 import type { BoardSession } from '../upstream/server/a2.ts'
 import type { BoardReads } from '../upstream/server/reads.ts'
+import { byteRange } from '../upstream/server/byte-range.ts'
 import { createRenames, StaleAccess } from '../upstream/server/renames.ts'
 import { routes } from '../upstream/api/routes.ts'
 import { fromWire, type WireIdentity } from './identity.ts'
@@ -1079,9 +1080,10 @@ export class BoardEngine {
    * A channel under another path, with everything in it (upstream writes.ts `writeRename`). The
    * Worker judged the grants' half (`lines`) on the grants at the access session's head
    * `lines.ifIndex` and the channels as `lines.under` says; both go in one transaction with the
-   * rename, or `moved` when either changed since, for the Worker to look again. The access
-   * session's `channel.renamed` says where in the board's log the rename is, also when no line
-   * changes: every read of the grants then says which renames they have.
+   * rename and the schedules that start threads in the channel, or `moved` when either changed
+   * since, for the Worker to look again. The access session's `channel.renamed` says where in the
+   * board's log the rename is, also when no line changes: every read of the grants then says which
+   * renames they have.
    */
   renameChannel(caller: Caller, { from, to, lines }: In<'renameChannel'> & { lines?: RenameLines }): Promise<Out<'renameChannel'> | { moved: true }> {
     const { access } = caller.principal
@@ -1106,11 +1108,14 @@ export class BoardEngine {
       const events: NewEvent[] = [...(seen ? [seen] : []), { type: 'channel.renamed', payload: { from, to, by: caller.author } }]
       try {
         await this.append(events, (rows) => {
-          // The grants' lines and the rename are one write: the channel is never at a path without its lines.
-          this.appendSide(ACCESS_SESSION, [...lines.events, { type: 'channel.renamed', payload: { index: rows.at(-1)!.index, by: caller.actor.id } }], this.access, (state, row) => foldAccess(state, row as never))
+          // The grants' lines, the schedules, and the rename are one write: the channel is never at a path without its lines.
+          const { index } = rows.at(-1)!
+          this.appendSide(ACCESS_SESSION, [...lines.events, { type: 'channel.renamed', payload: { index, by: caller.actor.id } }], this.access, (state, row) => foldAccess(state, row as never))
+          this.appendSchedules([{ type: 'channel.renamed', payload: { from, to, index } }])
         })
       } catch (error) {
         this.access = this.loadAccess()
+        this.scheduleState = this.loadState('schedules', emptySchedules)
         throw error
       }
       return { channel }
@@ -1436,11 +1441,10 @@ export class BoardEngine {
 
   // --- Schedules (upstream a2.ts schedule, schedules, updateSchedule, cancelSchedule, and schedules.ts) ---
 
-  /** The schedules `visible` lets the caller see, as a query narrows them (upstream schedules.ts `list`). */
   /**
-   * Each schedule with the channel it is in now (upstream schedules.ts `placed`). One that replies
-   * is where its thread is, and a rename moves a thread: who sees it and who cancels it is asked of
-   * that path, not of the one it was made under. One that starts threads names a path, and keeps it.
+   * Each schedule with the channel it is in now (upstream schedules.ts `placed`): who sees it and
+   * who cancels it is asked of that path. One that replies is where its thread is. One that starts
+   * threads says its own already.
    */
   private async placed(schedules: Schedule[]): Promise<Schedule[]> {
     const now = await this.channelsNow(schedules.flatMap((schedule) => schedule.re ?? []))
@@ -1448,7 +1452,7 @@ export class BoardEngine {
     return schedules.map((schedule) => (schedule.re === null ? schedule : { ...schedule, channel: now.get(schedule.re) ?? schedule.channel }))
   }
 
-  /** `visible`: which schedules the caller may see, each with the channel it is in now. */
+  /** The schedules a query asks for and `visible` lets the caller see, each with the channel it is in now (upstream schedules.ts `list`). */
   private async listSchedules(query: { all?: boolean; root?: number; channel?: string; by?: string }, visible: (schedule: Schedule) => boolean = () => true): Promise<ScheduleView[]> {
     const made = query.by === undefined ? null : nameOrUnder(query.by)
     const asked = Object.values(this.scheduleState.byId)
@@ -1681,9 +1685,10 @@ export class BoardEngine {
     return { schedule }
   }
 
-  /** Whether a schedule is done or canceled. */
-  ended(id: number): boolean {
-    return this.scheduleState.byId[id]?.next == null
+  /** Where a schedule starts threads now, or null once it's done or canceled. */
+  startsIn(id: number): string | null {
+    const now = this.scheduleState.byId[id]
+    return now && now.next !== null ? now.channel : null
   }
 
   /** A send that went out, of the schedule as `dueSend` read it: recorded once, and the next one armed, at the time an update in between gave it. */
@@ -2398,10 +2403,15 @@ export class BoardEngine {
     return { attachment: await this.files.finish(id, caller.principal.id) }
   }
 
-  async attachment(caller: Caller, { id }: In<'attachment'>): Promise<Out<'attachment'>> {
+  /** A file, or the part of it a `Range` asks for, read from R2 alone (upstream backend-vercel.ts `attachment`). */
+  async attachment(caller: Caller, { id, range }: In<'attachment'>): Promise<Out<'attachment'>> {
     const found = this.files.read(id)
     if (!found || !(await this.attachmentReadable(caller.principal, id, found.uploadedBy))) throw attachmentNotFound(id)
-    return { attachment: found.attachment, data: await this.files.body(id) }
+    const { attachment } = found
+    const part = byteRange(range, attachment.size)
+    // board() answers this one 416 from the file's size: there's nothing to read.
+    if (part === 'unsatisfiable') return { attachment, data: new Uint8Array() }
+    return { attachment, data: await this.files.body(id, part), ...(part ? { range: part } : {}) }
   }
 
   // --- Export and import (spec 07, `bdx export` / `bdx import`) ---

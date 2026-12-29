@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PIN = { version: '0.88.0', commit: '88e8eb8034111a901eeb17d8f350911be5d4eec6' }
+export const PIN = { version: '0.89.0', commit: 'b4e1cbd50fb5b745adf46b29b6fe4d2ae6c6a478' }
 
 export const FILES = [
   // The board's data model: events, folds, and what they're made of.
@@ -48,6 +48,8 @@ export const FILES = [
   'server/grants.ts',
   'server/auth.ts',
   'server/file-names.ts',
+  // The part of a file a `Range` header asks for.
+  'server/byte-range.ts',
   // What one instance knows of a channel's renames, so an access decided before one is decided again.
   'server/renames.ts',
   'client/ids.ts',

@@ -120,6 +120,17 @@ describe('the hosted inspector', () => {
     expect(out.headers.getSetCookie().every((set) => set.includes('Max-Age=0'))).toBe(true)
   })
 
+  it('hands on the part of a file a range asks for', async () => {
+    const cookie = jar(await SELF.fetch(`${BASE}/inspect/login?id=94&login=vi`, { redirect: 'manual' }))
+    const sent = await page(cookie, '/inspect/board/attachments', { method: 'POST', headers: { 'content-type': 'video/mp4', 'x-board-filename': 'clip.mp4', origin: BASE }, body: '0123456789' })
+    const { attachment } = (await sent.json()) as { attachment: { id: string } }
+    const part = await page(cookie, `/inspect/board/attachments/${attachment.id}`, { headers: { range: 'bytes=5-' } })
+    expect([part.status, part.headers.get('content-range'), part.headers.get('content-length'), part.headers.get('accept-ranges')]).toEqual([206, 'bytes 5-9/10', '5', 'bytes'])
+    expect(await part.text()).toBe('56789')
+    const past = await page(cookie, `/inspect/board/attachments/${attachment.id}`, { headers: { range: 'bytes=10-' } })
+    expect([past.status, past.headers.get('content-range')]).toEqual([416, 'bytes */10'])
+  })
+
   it('serves a named board at /b/<name>/inspect, with tokens made out to that board', async () => {
     await api(await tokenFor(99, 'olu'), 'POST', '/admin/boards', { name: 'eng' })
     const login = await SELF.fetch(`${BASE}/b/eng/inspect/login?id=99&login=olu`, { redirect: 'manual' })

@@ -41,6 +41,10 @@ There is no cron syntax.
   `every`. Every instant must fall within 366 days of now.
 - **Replies.** A reply schedule (`re`) attaches to the thread's root and takes its channel from
   that root.
+- **A renamed channel** keeps its schedules (since 0.89.0). One that starts threads in it sends at
+  its new path, and is listed, updated, and canceled there, like one that replies in it. The rename
+  writes `channel.renamed{from, to, index}` to the `schedules` session. A schedule whose channel was
+  renamed before a board ran this version stays at the old path.
 
 ### Lifecycle
 
@@ -67,7 +71,8 @@ There is no cron syntax.
    - GitHub gets 10 seconds to answer. When it doesn't, or refuses the App, the send waits 5 minutes
      and asks again, for as long as it takes. It doesn't use up the send's 10 tries, `bdx health`
      shows why it waits, and the team's other sends don't ask again for a minute.
-   - A schedule canceled while the board asks doesn't send.
+   - A schedule canceled while the board asks doesn't send, and one whose channel is renamed
+     meanwhile sends at the new path.
    - A board with no GitHub App, or no org, can't ask. There the token's expiry still ends the
      schedule.
 4. **Sending** posts **through `board()` as the creator**, so middleware and mention
